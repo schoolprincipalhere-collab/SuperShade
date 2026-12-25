@@ -202,12 +202,12 @@ fun BrightnessSlider(
             is ShadeTheme.Nothing -> listOf(primaryColor, primaryColor.copy(alpha = 0.85f))
             is ShadeTheme.Pixel, is ShadeTheme.PureMaterial -> listOf(primaryColor, primaryColor)
             is ShadeTheme.OneUI -> listOf(
-                Color(0xFFF57C00),
-                Color(0xFFFF9800),
-                Color(0xFFFFCA28),
+                Color.White,
+                Color.White,
+            
             )
         }
-        val alpha = if (isAuto) 0.60f else 1.0f
+        val alpha = 1.0f
         Brush.horizontalGradient(baseColors.map { it.copy(alpha = alpha) })
     }
 
@@ -364,7 +364,7 @@ fun BrightnessSlider(
                 Icon(
                     imageVector = sunIcon,
                     contentDescription = null,
-                    tint = if (fraction > 0.18f) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (fraction > 0.12f) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(20.dp)
                         .graphicsLayer {
@@ -392,7 +392,7 @@ fun BrightnessSlider(
                             fontFamily = if (shadeTheme is ShadeTheme.Cyberpunk) FontFamily.Monospace else null,
                             letterSpacing = if (shadeTheme is ShadeTheme.Nothing) 1.sp else 0.sp,
                         ),
-                        color = if (fraction > 0.82f) Color.White else MaterialTheme.colorScheme.onSurface,
+                        color = if (fraction > 0.82f) Color.Black else MaterialTheme.colorScheme.onSurface,
                     )
 
                     // One UI 8.5/9 Integrated "A" Squircle Badge inside the track
@@ -401,7 +401,7 @@ fun BrightnessSlider(
                             modifier = Modifier
                                 .size(width = 28.dp, height = 24.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isAuto) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.18f))
+                                .background(if (isAuto) Color.Black.copy(alpha = 0.90f) else Color.DarkGray.copy(alpha = 0.18f))
                                 .border(
                                     1.dp,
                                     Color.White.copy(alpha = if (isAuto) 0.9f else 0.35f),
@@ -420,7 +420,7 @@ fun BrightnessSlider(
                                     fontSize = 12.sp,
                                     letterSpacing = 0.sp,
                                 ),
-                                color = if (isAuto) Color(0xFFF57C00) else Color.White,
+                                color = Color.White,
                             )
                         }
                     }
