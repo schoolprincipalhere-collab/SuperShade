@@ -81,9 +81,6 @@ import com.supershade.ui.theme.toComposeShape
 import kotlin.math.roundToInt
 
 // ── Easy things to change ────────────────────────────────────────────────────
-private val OnColor = Color.White            // tile colour when ON
-private val OnIconColor = Color.Black        // icon colour when ON
-private val OffLineColor = Color.White.copy(alpha = 0.28f) // outline when OFF
 private const val COLUMNS = 3
 private const val MAX_TILES = 12
 
@@ -126,11 +123,15 @@ fun SimpleTile(
     tileShape: TileShape,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    usePanelColors: Boolean = false,
 ) {
+    val fg = if (usePanelColors) PanelStyle.fg else Color.White
+    val onColor = if (usePanelColors) PanelStyle.tileOn else Color.White
+    val onIconColor = if (usePanelColors) PanelStyle.tileOnIcon else Color.Black
     val context = LocalContext.current
     val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
     val shape = remember(tileShape) { simpleTileShape(tileShape) }
-    val iconColor = if (tile.isActive) OnIconColor else Color.White
+    val iconColor = if (tile.isActive) onIconColor else fg
 
     Column(
         modifier = Modifier
@@ -152,8 +153,8 @@ fun SimpleTile(
             modifier = Modifier
                 .size(58.dp)
                 .clip(shape)
-                .background(if (tile.isActive) OnColor else Color.Transparent)
-                .border(1.dp, if (tile.isActive) Color.Transparent else OffLineColor, shape),
+                .background(if (tile.isActive) onColor else Color.Transparent)
+                .border(1.dp, fg.copy(alpha = 0.28f), shape),
             contentAlignment = Alignment.Center,
         ) {
             val icon = simpleTileIcon(tile)
@@ -174,7 +175,7 @@ fun SimpleTile(
         }
         Text(
             text = tile.label.ifBlank { humanizeTileLabel(tile.id) },
-            color = Color.White.copy(alpha = if (tile.isActive) 1f else 0.6f),
+            color = fg.copy(alpha = if (tile.isActive) 1f else 0.6f),
             fontSize = 12.sp,
             lineHeight = 15.sp,
             textAlign = TextAlign.Center,
@@ -212,6 +213,7 @@ fun SimplePanel(
                             tileShape = tileShape,
                             onClick = { onTileClick(tile) },
                             onLongClick = { onTileLongClick(tile) },
+                            usePanelColors = true,
                         )
                     }
                 }
@@ -354,7 +356,7 @@ private fun SliderIcon(
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(sizeDp.dp))
+        Icon(icon, contentDescription = description, tint = PanelStyle.fg, modifier = Modifier.size(sizeDp.dp))
     }
 }
 
@@ -405,20 +407,20 @@ private fun LineSlider(
         val endX = size.width - knobRadius
         val knobX = startX + (endX - startX) * fraction
         drawLine(
-            color = Color.White.copy(alpha = 0.35f),
+            color = PanelStyle.fg.copy(alpha = 0.35f),
             start = Offset(startX, y),
             end = Offset(endX, y),
             strokeWidth = lineWidth,
             cap = StrokeCap.Round,
         )
         drawLine(
-            color = Color.White,
+            color = PanelStyle.fg,
             start = Offset(startX, y),
             end = Offset(knobX, y),
             strokeWidth = lineWidth,
             cap = StrokeCap.Round,
         )
-        drawCircle(color = Color.White, radius = knobRadius, center = Offset(knobX, y))
+        drawCircle(color = PanelStyle.fg, radius = knobRadius, center = Offset(knobX, y))
     }
 }
 
@@ -460,7 +462,7 @@ fun SimplePanelFooter(
                     Icon(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = "Options. Hold to edit tiles",
-                        tint = Color.White,
+                        tint = PanelStyle.fg,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -479,10 +481,10 @@ fun SimplePanelFooter(
                     Icon(
                         imageVector = Icons.Outlined.Delete,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = PanelStyle.fg,
                         modifier = Modifier.size(26.dp),
                     )
-                    Text(text = "Clear all", color = Color.White, fontSize = 13.sp, lineHeight = 16.sp)
+                    Text(text = "Clear all", color = PanelStyle.fg, fontSize = 13.sp, lineHeight = 16.sp)
                 }
             }
         }
@@ -492,7 +494,7 @@ fun SimplePanelFooter(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = if (page == currentPage) 1f else 0.35f)),
+                        .background(PanelStyle.fg.copy(alpha = if (page == currentPage) 1f else 0.35f)),
                 )
             }
         }

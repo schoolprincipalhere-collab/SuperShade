@@ -71,8 +71,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val LineColor = Color.White.copy(alpha = 0.16f)
-private val SecondaryText = Color.White.copy(alpha = 0.62f)
+private val LineColor: Color get() = PanelStyle.fg.copy(alpha = 0.16f)
+private val SecondaryText: Color get() = PanelStyle.fg.copy(alpha = 0.62f)
 
 /** Remembers whether pop-up notification banners are allowed. */
 object BannerPrefs {
@@ -132,14 +132,14 @@ fun SimpleNotificationHeader(onOpenMenu: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = ClockFormat.hourMinute(now),
-                    color = Color.White,
+                    color = PanelStyle.fg,
                     fontSize = 54.sp,
                     lineHeight = 58.sp,
                     fontWeight = FontWeight.Thin,
                 )
                 Text(
                     text = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(now),
-                    color = Color.White,
+                    color = PanelStyle.fg,
                     fontSize = 16.sp,
                 )
             }
@@ -153,7 +153,7 @@ fun SimpleNotificationHeader(onOpenMenu: () -> Unit) {
                 Icon(
                     imageVector = Icons.Outlined.Settings,
                     contentDescription = "Options",
-                    tint = Color.White,
+                    tint = PanelStyle.fg,
                     modifier = Modifier.size(27.dp),
                 )
             }
@@ -266,7 +266,7 @@ private fun AppRow(
                 ) {
                     Text(
                         text = if (several) "$appName (${app.shown.size})" else appName,
-                        color = Color.White,
+                        color = PanelStyle.fg,
                         fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -303,7 +303,7 @@ private fun AppRow(
                         ) {
                             Text(
                                 text = item.oneLine().ifBlank { appName },
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = PanelStyle.fg.copy(alpha = 0.85f),
                                 fontSize = 14.sp,
                                 lineHeight = 18.sp,
                                 maxLines = 3,
@@ -380,6 +380,7 @@ private fun SwipeRightToDismiss(
 @Composable
 fun SimpleMenu(
     onEditTiles: () -> Unit,
+    onOpenColors: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onOpenPhoneSettings: () -> Unit,
     onClose: () -> Unit,
@@ -404,11 +405,16 @@ fun SimpleMenu(
                 .padding(horizontal = 40.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1C1C1C)),
+                .background(PanelStyle.card),
         ) {
             MenuRow("Edit tiles") {
                 haptics.lightTap()
                 onEditTiles()
+            }
+            Line()
+            MenuRow("Colors") {
+                haptics.lightTap()
+                onOpenColors()
             }
             Line()
             MenuRow("Notification banners", if (banners) "On" else "Off") {
@@ -439,7 +445,7 @@ private fun MenuRow(label: String, value: String? = null, onClick: () -> Unit) {
             .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Text(text = label, color = PanelStyle.fg, fontSize = 16.sp, modifier = Modifier.weight(1f))
         if (value != null) {
             Text(text = value, color = SecondaryText, fontSize = 16.sp, textAlign = TextAlign.End)
         }

@@ -137,7 +137,8 @@ fun ShadeRoot(
 
     val context = LocalContext.current
     var showPowerMenu by remember { mutableStateOf(false) }
-    var showSimpleMenu by remember { mutableStateOf(false) }
+    var simpleOverlay by remember { mutableStateOf(SimpleOverlay.NONE) }
+    remember { PanelStyle.load(context) }
 
     val categoryCounts by remember {
         derivedStateOf {
@@ -222,12 +223,17 @@ fun ShadeRoot(
     val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
 
     val handleTileClick: (com.supershade.domain.tile.TileDefinition) -> Unit = { tile ->
-        when (tile.id.lowercase()) {
-            "powermenu", "power_menu" -> {
+        val tileId = tile.id.lowercase()
+        when {
+            isSimple && isAppSearchTile(tile) -> {
+                haptics.sheetDetent()
+                simpleOverlay = SimpleOverlay.SEARCH
+            }
+            tileId == "powermenu" || tileId == "power_menu" -> {
                 haptics.sheetDetent()
                 showPowerMenu = true
             }
-            "screenshot", "take_screenshot" -> {
+            tileId == "screenshot" || tileId == "take_screenshot" -> {
                 haptics.sheetDetent()
                 viewModel.takeScreenshot()
             }
@@ -268,7 +274,7 @@ fun ShadeRoot(
         } else {
             isSettled = false
             isEditingTiles = false
-            showSimpleMenu = false
+            simpleOverlay = SimpleOverlay.NONE
         }
     }
 
@@ -329,9 +335,9 @@ fun ShadeRoot(
     val backdropTheme = state.backdropTheme
 
     BackHandler(enabled = state.isOpen) {
-        if (showSimpleMenu) {
+        if (simpleOverlay != SimpleOverlay.NONE) {
             haptics.sheetDetent()
-            showSimpleMenu = false
+            simpleOverlay = SimpleOverlay.NONE
         } else if (showPowerMenu) {
             haptics.sheetDetent()
             showPowerMenu = false
@@ -401,7 +407,12 @@ fun ShadeRoot(
                     exit  = slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 460f)) { -it } + fadeOut(tween(160)),
                 ) {
                     val glassBackdrop = when {
-                        isSimple -> Color.Black.copy(alpha = 0.92f)
+                        isSimple -> when {
+                            // The tile editor is always dark.
+                            isEditingTiles -> Color.Black.copy(alpha = 0.92f)
+                            PanelStyle.inverted -> PanelStyle.bg.copy(alpha = 0.96f)
+                            else -> PanelStyle.bg.copy(alpha = 0.92f)
+                        }
                         opacity >= 0.99f -> {
                             if (isAmoled) Color(0xFF000000) else MaterialTheme.colorScheme.surface
                         }
@@ -422,8 +433,8 @@ fun ShadeRoot(
                                 transformOrigin = TransformOrigin(0.5f, 0f)
                             }
                             .background(glassBackdrop)
-                            .pointerInput(isQsExpanded, isEditingTiles, isTogether, state.activePanel, state.visibleNotifications.size) {
-                                if (isEditingTiles) return@pointerInput
+                            .pointerInput(isQsExpanded, isEditingTiles, isTogether, state.activePanel, state.visibleNotifications.size, simpleOverlay) {
+                                if (isEditingTiles || simpleOverlay != SimpleOverlay.NONE) return@pointerInput
                                 val px = this.density
                                 val edgeZonePx = (28f * px).toInt()
                                 val headerZonePx = (72f * px).toInt()
@@ -899,7 +910,7 @@ fun ShadeRoot(
                                         SimpleNotificationHeader(
                                             onOpenMenu = {
                                                 haptics.lightTap()
-                                                showSimpleMenu = true
+                                                simpleOverlay = SimpleOverlay.MENU
                                             },
                                         )
                                     }
@@ -1121,7 +1132,7 @@ fun ShadeRoot(
                                 currentPage = pagerState.currentPage,
                                 canClear = state.visibleNotifications.any { it.isClearable && it.key !in state.pinnedKeys },
                                 onClearAll = { viewModel.clearAllNotifications() },
-                                onOpenMenu = { showSimpleMenu = true },
+                                onOpenMenu = { simpleOverlay = SimpleOverlay.MENU },
                                 onEditTiles = {
                                     isEditingTiles = true
                                     viewModel.setActivePanel(ShadePanel.QUICK_SETTINGS)
@@ -1330,7 +1341,7 @@ fun ShadeRoot(
                                     .width(animatedHandleWidth)
                                     .height(5.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = animatedHandleAlpha)),
+                                    .background((if (isSimple && !isEditingTiles) PanelStyle.fg else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = animatedHandleAlpha)),
                             )
                         }
                     }
@@ -1345,15 +1356,15 @@ fun ShadeRoot(
                             .padding(bottom = 36.dp),
                     )
 
-                    if (isSimple && showSimpleMenu) {
+                    if (isSimple && simpleOverlay == SimpleOverlay.MENU) {
                         SimpleMenu(
                             onEditTiles = {
-                                showSimpleMenu = false
+                                simpleOverlay = SimpleOverlay.NONE
                                 isEditingTiles = true
                                 viewModel.setActivePanel(ShadePanel.QUICK_SETTINGS)
                             },
                             onOpenAppSettings = {
-                                showSimpleMenu = false
+                                simpleOverlay = SimpleOverlay.NONE
                                 try {
                                     context.startActivity(
                                         Intent(context, com.supershade.MainActivity::class.java)
@@ -1363,7 +1374,7 @@ fun ShadeRoot(
                                 onDismiss()
                             },
                             onOpenPhoneSettings = {
-                                showSimpleMenu = false
+                                simpleOverlay = SimpleOverlay.NONE
                                 try {
                                     context.startActivity(
                                         Intent(android.provider.Settings.ACTION_SETTINGS)
@@ -1372,7 +1383,24 @@ fun ShadeRoot(
                                 } catch (_: Exception) {}
                                 onDismiss()
                             },
-                            onClose = { showSimpleMenu = false },
+                            onOpenColors = {
+                                // Show the tiles page, so the new color is visible while choosing.
+                                viewModel.setActivePanel(ShadePanel.QUICK_SETTINGS)
+                                simpleOverlay = SimpleOverlay.COLORS
+                            },
+                            onClose = { simpleOverlay = SimpleOverlay.NONE },
+                        )
+                    }
+                    if (isSimple && simpleOverlay == SimpleOverlay.COLORS) {
+                        SimpleColorPage(onClose = { simpleOverlay = SimpleOverlay.NONE })
+                    }
+                    if (isSimple && simpleOverlay == SimpleOverlay.SEARCH) {
+                        SimpleAppSearch(
+                            onClose = { simpleOverlay = SimpleOverlay.NONE },
+                            onCloseShade = {
+                                simpleOverlay = SimpleOverlay.NONE
+                                onDismiss()
+                            },
                         )
                     }
                 }
