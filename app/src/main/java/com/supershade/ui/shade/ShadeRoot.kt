@@ -212,6 +212,14 @@ fun ShadeRoot(
     val velocityThresholdPxPerSec = with(density) { 850.dp.toPx() }
     val maxHorizontalPanPx = with(density) { 60.dp.toPx() }
 
+    // Swipe-up-to-close for the simple panel.
+    val closeGesture = remember(screenHeightPx, density.density) {
+        SimpleCloseGesture(coroutineScope, dragOffset, screenHeightPx, density.density)
+    }
+    closeGesture.enabled = state.isOpen && !isEditingTiles && simpleOverlay == SimpleOverlay.NONE
+    closeGesture.onClose = onDismiss
+    if (isSimple && state.isOpen) CloseOnHomeGesture(onClose = onDismiss)
+
     var openTimeMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var isSettled by remember { mutableStateOf(false) }
 
@@ -267,6 +275,7 @@ fun ShadeRoot(
         if (state.isOpen) {
             isSettled = false
             openTimeMs = System.currentTimeMillis()
+            closeGesture.reset()
             dragOffset.snapTo(0f)
             horizontalPanOffset.snapTo(0f)
             delay(400L)
@@ -289,7 +298,7 @@ fun ShadeRoot(
     val isTogether = state.splitGestureMode.isTogether && !isSimple
     val activePanel = state.activePanel
 
-    val nestedScrollConnection = remember(isTogether, isQsExpanded, activePanel, isEditingTiles) {
+    val nestedScrollConnection = remember(isTogether, isQsExpanded, activePanel, isEditingTiles, isSimple) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (isEditingTiles) return Offset.Zero
@@ -320,7 +329,7 @@ fun ShadeRoot(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragOffset.value < 0f) {
+                if (!isSimple && dragOffset.value < 0f) {
                     dragOffset.animateTo(0f, spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow))
                 }
                 return Velocity.Zero
@@ -377,10 +386,11 @@ fun ShadeRoot(
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> (opacity * 0.36f).coerceIn(0.12f, 0.45f)
                     else -> (opacity * 0.65f).coerceIn(0.25f, 0.75f)
                 }
-                val dragFraction = (kotlin.math.abs(dragOffset.value) / screenHeightPx).coerceIn(0f, 1f)
+                // The simple panel must not read the drag position here: that would redraw everything on each movement.
+                val dragFraction = if (isSimple) 0f else (kotlin.math.abs(dragOffset.value) / screenHeightPx).coerceIn(0f, 1f)
                 // One UI 9 cosine scrim attenuation curve: preserves visual focus before wallpaper reveal
                 val cosineFactor = kotlin.math.cos((Math.PI / 2.0) * Math.pow(dragFraction.toDouble(), 1.35)).toFloat()
-                val liveScrimAlpha = (baseScrimAlpha * cosineFactor * cosineFactor).coerceIn(0f, 1f)
+                val liveScrimAlpha = if (isSimple) 0f else (baseScrimAlpha * cosineFactor * cosineFactor).coerceIn(0f, 1f)
                 val panelScale = (1f - 0.075f * Math.pow(dragFraction.toDouble(), 1.25).toFloat()).coerceIn(0.92f, 1f)
 
                 Box(
@@ -433,8 +443,20 @@ fun ShadeRoot(
                                 transformOrigin = TransformOrigin(0.5f, 0f)
                             }
                             .background(glassBackdrop)
-                            .pointerInput(isQsExpanded, isEditingTiles, isTogether, state.activePanel, state.visibleNotifications.size, simpleOverlay) {
-                                if (isEditingTiles || simpleOverlay != SimpleOverlay.NONE) return@pointerInput
+                            .then(
+                                if (isSimple) {
+                                    Modifier
+                                        .nestedScroll(closeGesture.connection)
+                                        .draggable(
+                                            orientation = Orientation.Vertical,
+                                            enabled = !isEditingTiles && simpleOverlay == SimpleOverlay.NONE,
+                                            state = rememberDraggableState { delta -> closeGesture.drag(delta) },
+                                            onDragStopped = { velocity -> closeGesture.release(velocity) },
+                                        )
+                                } else Modifier
+                            )
+                            .pointerInput(isSimple, isQsExpanded, isEditingTiles, isTogether, state.activePanel, state.visibleNotifications.size, simpleOverlay) {
+                                if (isSimple || isEditingTiles) return@pointerInput
                                 val px = this.density
                                 val edgeZonePx = (28f * px).toInt()
                                 val headerZonePx = (72f * px).toInt()
@@ -893,7 +915,7 @@ fun ShadeRoot(
                             userScrollEnabled = !isEditingTiles,
                             beyondViewportPageCount = 1,
                         ) { page ->
-                            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                            val pageOffset = if (isSimple) 0f else (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                             val clampedOffset = pageOffset.coerceIn(-1f, 1f)
                             Box(
                                 modifier = Modifier
@@ -1267,7 +1289,7 @@ fun ShadeRoot(
 
                         // Bottom drag-handle — swipe up to dismiss with spring physics, or tap for fast quick-close
                         var hasHandleFiredHaptic by remember { mutableStateOf(false) }
-                        val handlePullProgress = (-dragOffset.value / dismissThresholdPx).coerceIn(0f, 1.5f)
+                        val handlePullProgress = if (isSimple) 0f else (-dragOffset.value / dismissThresholdPx).coerceIn(0f, 1.5f)
                         val animatedHandleWidth by animateDpAsState(
                             targetValue = (44 + 24 * handlePullProgress).dp,
                             animationSpec = spring(
@@ -1296,7 +1318,7 @@ fun ShadeRoot(
                                 .padding(vertical = 10.dp)
                                 .draggable(
                                     orientation = Orientation.Vertical,
-                                    enabled = isSettled && !isEditingTiles,
+                                    enabled = isSettled && !isEditingTiles && !isSimple,
                                     state = rememberDraggableState { delta ->
                                         coroutineScope.launch {
                                             val next = (dragOffset.value + delta).coerceAtMost(0f)
