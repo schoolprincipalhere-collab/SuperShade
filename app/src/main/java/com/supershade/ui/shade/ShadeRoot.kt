@@ -137,6 +137,7 @@ fun ShadeRoot(
 
     val context = LocalContext.current
     var showPowerMenu by remember { mutableStateOf(false) }
+    var showSimpleMenu by remember { mutableStateOf(false) }
 
     val categoryCounts by remember {
         derivedStateOf {
@@ -267,6 +268,7 @@ fun ShadeRoot(
         } else {
             isSettled = false
             isEditingTiles = false
+            showSimpleMenu = false
         }
     }
 
@@ -327,7 +329,10 @@ fun ShadeRoot(
     val backdropTheme = state.backdropTheme
 
     BackHandler(enabled = state.isOpen) {
-        if (showPowerMenu) {
+        if (showSimpleMenu) {
+            haptics.sheetDetent()
+            showSimpleMenu = false
+        } else if (showPowerMenu) {
             haptics.sheetDetent()
             showPowerMenu = false
         } else if (state.isHistorySheetOpen) {
@@ -396,7 +401,7 @@ fun ShadeRoot(
                     exit  = slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 460f)) { -it } + fadeOut(tween(160)),
                 ) {
                     val glassBackdrop = when {
-                        isSimple -> Color.Black.copy(alpha = 0.90f)
+                        isSimple -> Color.Black.copy(alpha = 0.92f)
                         opacity >= 0.99f -> {
                             if (isAmoled) Color(0xFF000000) else MaterialTheme.colorScheme.surface
                         }
@@ -890,6 +895,14 @@ fun ShadeRoot(
                             ) {
                                 if (page == 0) {
                                     Column(modifier = Modifier.fillMaxSize()) {
+                                    if (isSimple) {
+                                        SimpleNotificationHeader(
+                                            onOpenMenu = {
+                                                haptics.lightTap()
+                                                showSimpleMenu = true
+                                            },
+                                        )
+                                    }
                                         // Media playback card (if active)
                                     state.media?.let { media ->
                                         if (state.theme == ShadeTheme.Pixel) {
@@ -932,6 +945,18 @@ fun ShadeRoot(
                                         )
                                     }
 
+                                    if (isSimple) {
+                                        SimpleNotificationList(
+                                            notifications = state.visibleNotifications,
+                                            onOpen = { notification ->
+                                                viewModel.launchNotification(notification)
+                                                onDismiss()
+                                            },
+                                            onDismiss = { viewModel.dismissNotification(it) },
+                                            onCloseShade = onDismiss,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else
                                     // Notification feed with full remaining space and responsive nested-scroll coordination
                                     AnimatedContent(
                                         targetState = state.selectedCategory,
@@ -1094,11 +1119,13 @@ fun ShadeRoot(
                         if (isSimple && !isEditingTiles) {
                             SimplePanelFooter(
                                 currentPage = pagerState.currentPage,
+                                canClear = state.visibleNotifications.any { it.isClearable && it.key !in state.pinnedKeys },
+                                onClearAll = { viewModel.clearAllNotifications() },
+                                onOpenMenu = { showSimpleMenu = true },
                                 onEditTiles = {
                                     isEditingTiles = true
                                     viewModel.setActivePanel(ShadePanel.QUICK_SETTINGS)
                                 },
-                                onDismiss = onDismiss,
                             )
                         }
                         if (!isSimple && state.showPanelSwitcherPill) {
@@ -1317,6 +1344,37 @@ fun ShadeRoot(
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 36.dp),
                     )
+
+                    if (isSimple && showSimpleMenu) {
+                        SimpleMenu(
+                            onEditTiles = {
+                                showSimpleMenu = false
+                                isEditingTiles = true
+                                viewModel.setActivePanel(ShadePanel.QUICK_SETTINGS)
+                            },
+                            onOpenAppSettings = {
+                                showSimpleMenu = false
+                                try {
+                                    context.startActivity(
+                                        Intent(context, com.supershade.MainActivity::class.java)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } catch (_: Exception) {}
+                                onDismiss()
+                            },
+                            onOpenPhoneSettings = {
+                                showSimpleMenu = false
+                                try {
+                                    context.startActivity(
+                                        Intent(android.provider.Settings.ACTION_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } catch (_: Exception) {}
+                                onDismiss()
+                            },
+                            onClose = { showSimpleMenu = false },
+                        )
+                    }
                 }
             }
             }

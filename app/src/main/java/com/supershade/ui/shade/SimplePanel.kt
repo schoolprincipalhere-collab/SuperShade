@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
@@ -421,12 +422,14 @@ private fun LineSlider(
     }
 }
 
-/** Gear and page dots at the bottom. Tap: phone settings. Hold: edit tiles. */
+/** Bottom of the panel: gear on the tiles page, "Clear all" on the notifications page, and page dots. */
 @Composable
 fun SimplePanelFooter(
     currentPage: Int,
+    canClear: Boolean,
+    onClearAll: () -> Unit,
+    onOpenMenu: () -> Unit,
     onEditTiles: () -> Unit,
-    onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
@@ -435,34 +438,53 @@ fun SimplePanelFooter(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .combinedClickable(
-                    role = Role.Button,
-                    onLongClick = {
-                        haptics.sheetDetent()
-                        onEditTiles()
-                    },
-                    onClick = {
-                        haptics.lightTap()
-                        try {
-                            context.startActivity(
-                                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        } catch (_: Exception) {}
-                        onDismiss()
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Settings,
-                contentDescription = "Settings. Hold to edit tiles",
-                tint = Color.White,
-                modifier = Modifier.size(26.dp),
-            )
+        Box(modifier = Modifier.height(60.dp), contentAlignment = Alignment.Center) {
+            if (currentPage == 1) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            role = Role.Button,
+                            onLongClick = {
+                                haptics.sheetDetent()
+                                onEditTiles()
+                            },
+                            onClick = {
+                                haptics.lightTap()
+                                onOpenMenu()
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Options. Hold to edit tiles",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            } else if (canClear) {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) {
+                            haptics.sheetDetent()
+                            onClearAll()
+                        }
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Text(text = "Clear all", color = Color.White, fontSize = 13.sp, lineHeight = 16.sp)
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(2) { page ->
