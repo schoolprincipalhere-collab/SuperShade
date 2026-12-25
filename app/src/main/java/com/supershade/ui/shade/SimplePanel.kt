@@ -78,11 +78,29 @@ import com.supershade.haptics.SuperHaptics
 import com.supershade.settings.TileShape
 import com.supershade.ui.theme.M3ExpressiveShapes
 import com.supershade.ui.theme.toComposeShape
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 // ── Easy things to change ────────────────────────────────────────────────────
 private const val COLUMNS = 3
 private const val MAX_TILES = 12
+
+/** Every tile look of the simple panel. ICON_ONLY draws no background or outline at all. */
+enum class SimpleShape(val label: String) {
+    CIRCLE("Circle"),
+    SQUARE("Square"),
+    ROUNDED("Rounded"),
+    SQUIRCLE("Squircle"),
+    TRIANGLE("Triangle"),
+    PENTAGON("Pentagon"),
+    HEXAGON("Hexagon"),
+    LEAF("Leaf"),
+    CLOVER("Clover"),
+    BURST("Burst"),
+    ICON_ONLY("Icon only"),
+}
 
 private val TriangleTileShape: Shape = GenericShape { s, _ ->
     moveTo(s.width * 0.5f, 0f)
@@ -91,16 +109,40 @@ private val TriangleTileShape: Shape = GenericShape { s, _ ->
     close()
 }
 
-/** Turns the app's "tile shape" setting into the shape of the simple tiles. */
-private fun simpleTileShape(tileShape: TileShape): Shape = when (tileShape) {
-    TileShape.CIRCLE, TileShape.PILL -> CircleShape
-    TileShape.SOFT -> TriangleTileShape
-    TileShape.SHARP -> RoundedCornerShape(6.dp)
-    TileShape.ROUNDED -> RoundedCornerShape(12.dp)
-    TileShape.SQUIRCLE -> RoundedCornerShape(19.dp)
-    TileShape.LEAF -> RoundedCornerShape(topStart = 24.dp, topEnd = 6.dp, bottomEnd = 24.dp, bottomStart = 6.dp)
-    TileShape.CLOVER -> M3ExpressiveShapes.Clover4.toComposeShape()
-    TileShape.BURST -> M3ExpressiveShapes.SoftBurst8.toComposeShape()
+/** Regular polygon with one corner pointing up. Numbers are fractions of the tile size. */
+private fun polygonTileShape(corners: Int, centerY: Float, radius: Float): Shape = GenericShape { s, _ ->
+    for (i in 0 until corners) {
+        val angle = 2.0 * PI * i / corners
+        val x = s.width * (0.5f + radius * sin(angle).toFloat())
+        val y = s.height * (centerY - radius * cos(angle).toFloat())
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+fun SimpleShape.toShape(): Shape = when (this) {
+    SimpleShape.CIRCLE, SimpleShape.ICON_ONLY -> CircleShape
+    SimpleShape.SQUARE -> RoundedCornerShape(10)
+    SimpleShape.ROUNDED -> RoundedCornerShape(21)
+    SimpleShape.SQUIRCLE -> RoundedCornerShape(33)
+    SimpleShape.TRIANGLE -> TriangleTileShape
+    SimpleShape.PENTAGON -> polygonTileShape(corners = 5, centerY = 0.55f, radius = 0.525f)
+    SimpleShape.HEXAGON -> polygonTileShape(corners = 6, centerY = 0.5f, radius = 0.5f)
+    SimpleShape.LEAF -> RoundedCornerShape(topStartPercent = 41, topEndPercent = 10, bottomEndPercent = 41, bottomStartPercent = 10)
+    SimpleShape.CLOVER -> M3ExpressiveShapes.Clover4.toComposeShape()
+    SimpleShape.BURST -> M3ExpressiveShapes.SoftBurst8.toComposeShape()
+}
+
+/** The look that belongs to the shape chosen in SuperShade's own settings. */
+fun TileShape.toSimpleShape(): SimpleShape = when (this) {
+    TileShape.CIRCLE, TileShape.PILL -> SimpleShape.CIRCLE
+    TileShape.SOFT -> SimpleShape.TRIANGLE
+    TileShape.SHARP -> SimpleShape.SQUARE
+    TileShape.ROUNDED -> SimpleShape.ROUNDED
+    TileShape.SQUIRCLE -> SimpleShape.SQUIRCLE
+    TileShape.LEAF -> SimpleShape.LEAF
+    TileShape.CLOVER -> SimpleShape.CLOVER
+    TileShape.BURST -> SimpleShape.BURST
 }
 
 /** Thin line icons for the common tiles; everything else keeps its normal icon. */
@@ -130,8 +172,16 @@ fun SimpleTile(
     val onIconColor = if (usePanelColors) PanelStyle.tileOnIcon else Color.Black
     val context = LocalContext.current
     val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
-    val shape = remember(tileShape) { simpleTileShape(tileShape) }
-    val iconColor = if (tile.isActive) onIconColor else fg
+    val chosen = if (usePanelColors) PanelStyle.shape else null
+    val look = chosen ?: tileShape.toSimpleShape()
+    val shape = remember(look) { look.toShape() }
+    val iconOnly = look == SimpleShape.ICON_ONLY
+    val iconColor = when {
+        // Without a background, the icon itself shows on and off.
+        iconOnly -> if (tile.isActive) onColor else fg.copy(alpha = 0.45f)
+        tile.isActive -> onIconColor
+        else -> fg
+    }
 
     Column(
         modifier = Modifier
@@ -150,18 +200,34 @@ fun SimpleTile(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(58.dp)
-                .clip(shape)
-                .background(if (tile.isActive) onColor else Color.Transparent)
-                .border(1.dp, fg.copy(alpha = 0.28f), shape),
+            modifier = if (iconOnly) {
+                Modifier.size(46.dp)
+            } else {
+                Modifier
+                    .size(58.dp)
+                    .clip(shape)
+                    .background(if (tile.isActive) onColor else Color.Transparent)
+                    .border(1.dp, fg.copy(alpha = 0.28f), shape)
+            },
             contentAlignment = Alignment.Center,
         ) {
             val icon = simpleTileIcon(tile)
             val customIcon = tile.customIcon
             val place = Modifier
-                .padding(top = if (tileShape == TileShape.SOFT) 14.dp else 0.dp)
-                .size(if (tileShape == TileShape.SOFT) 22.dp else 26.dp)
+                .padding(
+                    top = when (look) {
+                        SimpleShape.TRIANGLE -> 14.dp
+                        SimpleShape.PENTAGON -> 5.dp
+                        else -> 0.dp
+                    }
+                )
+                .size(
+                    when (look) {
+                        SimpleShape.TRIANGLE -> 22.dp
+                        SimpleShape.ICON_ONLY -> 34.dp
+                        else -> 26.dp
+                    }
+                )
             if (icon == Icons.Filled.Widgets && customIcon != null) {
                 Image(
                     bitmap = customIcon,

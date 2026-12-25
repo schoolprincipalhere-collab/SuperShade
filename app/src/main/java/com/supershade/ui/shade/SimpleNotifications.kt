@@ -412,7 +412,7 @@ fun SimpleMenu(
                 onEditTiles()
             }
             Line()
-            MenuRow("Colors") {
+            MenuRow("Shape and colors") {
                 haptics.lightTap()
                 onOpenColors()
             }

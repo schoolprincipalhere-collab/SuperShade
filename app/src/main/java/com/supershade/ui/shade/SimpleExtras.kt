@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +28,15 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +85,7 @@ object PanelStyle {
     private const val FILE = "simple_panel"
     private const val KEY_ACCENT = "tile_color"
     private const val KEY_INVERTED = "inverted"
+    private const val KEY_SHAPE = "tile_look"
     private var loaded = false
 
     /** True: white background with black tiles. */
@@ -88,6 +94,10 @@ object PanelStyle {
 
     /** Colour of tiles that are on, or null for plain white (black when inverted). */
     var accent by mutableStateOf<Color?>(null)
+        private set
+
+    /** Tile shape chosen in the panel, or null to follow SuperShade's own shape setting. */
+    var shape by mutableStateOf<SimpleShape?>(null)
         private set
 
     val fg: Color get() = if (inverted) Color.Black else Color.White
@@ -101,6 +111,8 @@ object PanelStyle {
             val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             inverted = prefs.getBoolean(KEY_INVERTED, false)
             accent = if (prefs.contains(KEY_ACCENT)) Color(prefs.getInt(KEY_ACCENT, 0)) else null
+            val savedShape = prefs.getString(KEY_SHAPE, null)
+            shape = SimpleShape.entries.firstOrNull { it.name == savedShape }
             loaded = true
         }
         return true
@@ -109,6 +121,11 @@ object PanelStyle {
     fun saveInverted(context: Context, value: Boolean) {
         inverted = value
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_INVERTED, value).apply()
+    }
+
+    fun saveShape(context: Context, value: SimpleShape) {
+        shape = value
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_SHAPE, value.name).apply()
     }
 
     fun saveAccent(context: Context, value: Color?) {
@@ -135,7 +152,7 @@ private val Swatches: List<Color?> = listOf(
     Color(0xFF9E9E9E),
 )
 
-/** Colour picker. It sits at the bottom so the tiles above show the result live. */
+/** Shape and colour picker. It sits at the bottom so the tiles above show the result live. */
 @Composable
 fun SimpleColorPage(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -175,7 +192,7 @@ fun SimpleColorPage(onClose: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Tile color",
+                    text = "Shape: ${PanelStyle.shape?.label ?: "from settings"}",
                     color = PanelStyle.fg,
                     fontSize = 17.sp,
                     modifier = Modifier.weight(1f),
@@ -190,6 +207,18 @@ fun SimpleColorPage(onClose: () -> Unit) {
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SimpleShape.entries.forEach { option ->
+                    ShapeOption(option = option, selected = PanelStyle.shape == option) {
+                        haptics.lightTap()
+                        PanelStyle.saveShape(context, option)
+                    }
+                }
+            }
+            Text(text = "Color", color = PanelStyle.fg, fontSize = 17.sp)
             Swatches.chunked(6).forEach { rowColors ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     rowColors.forEach { color ->
@@ -212,7 +241,7 @@ fun SimpleColorPage(onClose: () -> Unit) {
                 }
             }
             ColorSlider(
-                label = "Color",
+                label = "Shade",
                 colors = (0..6).map { Color.hsv((it * 60f).coerceAtMost(359f), 1f, 1f) },
                 fraction = hsv[0] / 360f,
             ) { f ->
@@ -254,6 +283,36 @@ fun SimpleColorPage(onClose: () -> Unit) {
                     fontSize = 16.sp,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ShapeOption(option: SimpleShape, selected: Boolean, onClick: () -> Unit) {
+    val shape = remember(option) { option.toShape() }
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) PanelStyle.fg.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(role = Role.Button, onClickLabel = option.label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (option == SimpleShape.ICON_ONLY) {
+            Icon(
+                imageVector = Icons.Filled.Wifi,
+                contentDescription = option.label,
+                tint = PanelStyle.tileOn,
+                modifier = Modifier.size(28.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(shape)
+                    .background(PanelStyle.tileOn)
+                    .border(1.dp, PanelStyle.fg.copy(alpha = 0.28f), shape),
+            )
         }
     }
 }
