@@ -193,9 +193,10 @@ fun VolumeSlider(
             is ShadeTheme.Nothing -> listOf(primaryColor, primaryColor.copy(alpha = 0.85f))
             is ShadeTheme.Pixel, is ShadeTheme.PureMaterial -> listOf(primaryColor, primaryColor)
             is ShadeTheme.OneUI -> listOf(
-                Color(0xFF1565C0),
-                Color(0xFF1E88E5),
-                Color(0xFF42A5F5),
+                Color.White,
+                Color.White,
+                
+                
             )
         }
         Brush.horizontalGradient(baseColors)
@@ -380,7 +381,7 @@ fun VolumeSlider(
                     Icon(
                         imageVector = volumeIcon,
                         contentDescription = null,
-                        tint = if (fraction > 0.18f) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (fraction > 0.12f) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .size(20.dp)
                             .graphicsLayer {
@@ -404,7 +405,7 @@ fun VolumeSlider(
                         fontFamily = if (shadeTheme is ShadeTheme.Cyberpunk) FontFamily.Monospace else null,
                         letterSpacing = if (shadeTheme is ShadeTheme.Nothing) 1.sp else 0.sp,
                     ),
-                    color = if (fraction > 0.85f) Color.White else MaterialTheme.colorScheme.onSurface,
+                    color = if (fraction > 0.92f) Color.Black else MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
