@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,9 +27,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Delete
@@ -71,13 +74,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.supershade.domain.audio.AudioRepository
+import com.supershade.domain.tile.TileCapability
 import com.supershade.domain.tile.TileDefinition
+import com.supershade.domain.tile.TileRepository
 import com.supershade.domain.tile.humanizeTileLabel
 import com.supershade.haptics.LocalSuperHaptics
 import com.supershade.haptics.SuperHaptics
 import com.supershade.settings.TileShape
 import com.supershade.ui.theme.M3ExpressiveShapes
 import com.supershade.ui.theme.toComposeShape
+import kotlinx.coroutines.delay
+import org.koin.core.context.GlobalContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -85,7 +92,7 @@ import kotlin.math.sin
 
 // ── Easy things to change ────────────────────────────────────────────────────
 private const val COLUMNS = 3
-private const val MAX_TILES = 12
+private const val MAIN_TILES = 11 // plus the "More" tile
 
 /** Every tile look of the simple panel. ICON_ONLY draws no background or outline at all. */
 enum class SimpleShape(val label: String) {
@@ -145,10 +152,25 @@ fun TileShape.toSimpleShape(): SimpleShape = when (this) {
     TileShape.BURST -> SimpleShape.BURST
 }
 
+private const val MORE_ID = "simple_more"
+private const val BACK_ID = "simple_back"
+
+private fun pageTile(id: String, label: String) = TileDefinition(
+    id = id,
+    label = label,
+    isActive = false,
+    capability = TileCapability.SETTINGS_INTENT,
+    componentName = null,
+    settingsAction = null,
+    subtitle = null,
+)
+
 /** Thin line icons for the common tiles; everything else keeps its normal icon. */
 private fun simpleTileIcon(tile: TileDefinition): ImageVector {
     val key = tile.id.lowercase()
     return when {
+        key == MORE_ID -> Icons.Outlined.Apps
+        key == BACK_ID -> Icons.AutoMirrored.Outlined.ArrowBack
         key == "cell" -> Icons.Outlined.Language
         key == "flashlight" -> Icons.Outlined.FlashlightOn
         key == "battery" -> Icons.Outlined.BatterySaver
@@ -261,13 +283,37 @@ fun SimplePanel(
     onTileClick: (TileDefinition) -> Unit,
     onTileLongClick: (TileDefinition) -> Unit,
 ) {
+    val tileRepository = remember { GlobalContext.get().get<TileRepository>() }
+    var showMore by remember { mutableStateOf(false) }
+    var moreTiles by remember { mutableStateOf<List<TileDefinition>>(emptyList()) }
+    val mainTiles = tiles.take(MAIN_TILES)
+    val mainIds = mainTiles.map { it.id }
+    val currentTiles by rememberUpdatedState(tiles)
+
+    LaunchedEffect(showMore, mainIds) {
+        if (!showMore) return@LaunchedEffect
+        moreTiles = tileRepository.moreTiles(mainIds, currentTiles.drop(MAIN_TILES))
+        // Keeps the on/off look right while the page is open.
+        while (true) {
+            delay(800L)
+            moreTiles = tileRepository.withCurrentState(moreTiles)
+        }
+    }
+    BackHandler(enabled = showMore) { showMore = false }
+
+    val visibleTiles = if (showMore) {
+        listOf(pageTile(BACK_ID, "Back")) + moreTiles
+    } else {
+        mainTiles + pageTile(MORE_ID, "More")
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 28.dp, end = 28.dp, top = 28.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        tiles.take(MAX_TILES).chunked(COLUMNS).forEach { rowTiles ->
+        visibleTiles.chunked(COLUMNS).forEach { rowTiles ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -277,8 +323,16 @@ fun SimplePanel(
                         SimpleTile(
                             tile = tile,
                             tileShape = tileShape,
-                            onClick = { onTileClick(tile) },
-                            onLongClick = { onTileLongClick(tile) },
+                            onClick = {
+                                when (tile.id) {
+                                    MORE_ID -> showMore = true
+                                    BACK_ID -> showMore = false
+                                    else -> onTileClick(tile)
+                                }
+                            },
+                            onLongClick = {
+                                if (tile.id != MORE_ID && tile.id != BACK_ID) onTileLongClick(tile)
+                            },
                             usePanelColors = true,
                         )
                     }
@@ -289,7 +343,7 @@ fun SimplePanel(
             }
         }
 
-        Column(
+        if (!showMore) Column(
             modifier = Modifier.padding(top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

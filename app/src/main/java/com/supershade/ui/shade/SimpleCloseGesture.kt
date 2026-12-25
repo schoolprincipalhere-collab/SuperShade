@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +19,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Velocity
+import com.supershade.domain.tile.PanelEvents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -86,11 +88,15 @@ class SimpleCloseGesture(
     }
 }
 
-/** Closes the panel when the phone's own Home or Recents gesture is used. */
+/** Closes the panel for the phone's own Home or Recents gesture, or when a tile opens another screen. */
 @Composable
 fun CloseOnHomeGesture(onClose: () -> Unit) {
     val context = LocalContext.current
     val currentOnClose by rememberUpdatedState(onClose)
+    // Some tiles open a phone screen, which the panel would cover.
+    LaunchedEffect(Unit) {
+        PanelEvents.closeRequests.collect { currentOnClose() }
+    }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
