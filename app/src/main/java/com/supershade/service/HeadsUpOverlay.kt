@@ -173,18 +173,15 @@ class HeadsUpOverlay(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            @Suppress("DEPRECATION")
-            flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            val density = context.resources.displayMetrics.density
-            blurBehindRadius = (22 * density).toInt().coerceIn(50, 90)
-        }
+        // No FLAG_BLUR_BEHIND here: it blurs the whole screen while a banner is showing.
     }
 
     /**
      * Displays a peek card for [notification].
      */
     fun show(notification: ShadeNotification, autoDismissMs: Long = 4_500L) {
+        // Switched on and off from the gear menu in the panel.
+        if (!com.supershade.ui.shade.BannerPrefs.isEnabled(context)) return
         handler.post {
             dismissCurrent()
             val owner = HeadsUpLifecycleOwner()
@@ -290,6 +287,8 @@ class HeadsUpOverlay(
         onSkipPrevious: () -> Unit,
         autoDismissMs: Long = 6_000L,
     ) {
+        // Switched on and off from the gear menu in the panel.
+        if (!com.supershade.ui.shade.BannerPrefs.isEnabled(context)) return
         handler.post {
             dismissCurrent()
             val owner = HeadsUpLifecycleOwner()
@@ -478,7 +477,7 @@ class HeadsUpOverlay(
                 isAmoled -> Color(0xF005070A)
                 theme is ShadeTheme.Cyberpunk -> Color(0xEB060A14)
                 theme is ShadeTheme.Nothing -> Color(0xEB0A0B0E)
-                else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f)
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f)
             }
             Card(
                 shape = cardShape,
