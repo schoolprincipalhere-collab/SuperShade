@@ -27,9 +27,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Built-in tiles offered on the "More" page. */
+private val MORE_TILES = listOf(
+    "wifi", "bt", "cell", "airplane", "hotspot", "flashlight", "rotation", "dnd", "mute", "battery",
+    "location", "dark", "nfc", "sync", "cast", "vpn", "volume", "caffeinate", "screenshot", "powermenu",
+)
 
 class TileRepository(
     private val context: Context,
@@ -78,6 +85,7 @@ class TileRepository(
 
         try {
             val filter = android.content.IntentFilter().apply {
+                addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
                 addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
                 addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
                 addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
@@ -157,79 +165,103 @@ class TileRepository(
             else DEFAULT_TILES
         }
 
-        _tiles.value = tokens.map { token ->
-            val id = componentToId[token] ?: token
-            val canonical = canonicalTileId(id)
-            val known = KNOWN_TILES[id] ?: KNOWN_TILES[canonical]
-            val componentName = when {
-                TILE_COMPONENTS.containsKey(id) -> TILE_COMPONENTS[id]
-                TILE_COMPONENTS.containsKey(canonical) -> TILE_COMPONENTS[canonical]
-                token.startsWith("custom(") && token.endsWith(")") -> token.substring(7, token.length - 1).trim()
-                token.contains("/") -> token
-                else -> null
-            }
+        _tiles.value = tokens.map { buildTile(it) }
+    }
 
-            var customIcon: androidx.compose.ui.graphics.ImageBitmap? = null
-            // Load real app/service icon if componentName is available
-            if (componentName != null) {
+    private fun buildTile(token: String): TileDefinition {
+        val id = componentToId[token] ?: token
+        val canonical = canonicalTileId(id)
+        val known = KNOWN_TILES[id] ?: KNOWN_TILES[canonical]
+        val componentName = when {
+            TILE_COMPONENTS.containsKey(id) -> TILE_COMPONENTS[id]
+            TILE_COMPONENTS.containsKey(canonical) -> TILE_COMPONENTS[canonical]
+            token.startsWith("custom(") && token.endsWith(")") -> token.substring(7, token.length - 1).trim()
+            token.contains("/") -> token
+            else -> null
+        }
+
+        var customIcon: androidx.compose.ui.graphics.ImageBitmap? = null
+        // Load real app/service icon if componentName is available
+        if (componentName != null) {
+            try {
+                val cn = android.content.ComponentName.unflattenFromString(componentName)
+                if (cn != null) {
+                    val pm = context.packageManager
+                    val serviceInfo = pm.getServiceInfo(cn, 0)
+                    val iconDrawable = serviceInfo.loadIcon(pm) ?: pm.getApplicationIcon(cn.packageName)
+                    customIcon = drawableToImageBitmap(iconDrawable)
+                }
+            } catch (_: Exception) {
+                try {
+                    val pkg = if (id.startsWith("custom(") && id.contains("/")) {
+                        id.substringAfter("custom(").substringBefore("/")
+                    } else if (id.contains("/")) id.substringBefore("/") else null
+                    if (pkg != null) {
+                        val pm = context.packageManager
+                        customIcon = drawableToImageBitmap(pm.getApplicationIcon(pkg))
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        // Resolve friendly label: KNOWN_TILES -> PackageManager ServiceInfo -> humanizeTileLabel
+        val label = when {
+            known != null -> known.first
+            componentName != null -> {
                 try {
                     val cn = android.content.ComponentName.unflattenFromString(componentName)
                     if (cn != null) {
                         val pm = context.packageManager
                         val serviceInfo = pm.getServiceInfo(cn, 0)
-                        val iconDrawable = serviceInfo.loadIcon(pm) ?: pm.getApplicationIcon(cn.packageName)
-                        customIcon = drawableToImageBitmap(iconDrawable)
-                    }
-                } catch (_: Exception) {
-                    try {
-                        val pkg = if (id.startsWith("custom(") && id.contains("/")) {
-                            id.substringAfter("custom(").substringBefore("/")
-                        } else if (id.contains("/")) id.substringBefore("/") else null
-                        if (pkg != null) {
-                            val pm = context.packageManager
-                            customIcon = drawableToImageBitmap(pm.getApplicationIcon(pkg))
+                        val loaded = serviceInfo.loadLabel(pm).toString()
+                        if (loaded.isNotBlank() && !loaded.contains(".") && !loaded.endsWith("TileService") && !loaded.endsWith("Service")) {
+                            loaded
+                        } else {
+                            humanizeTileLabel(if (loaded.isNotBlank()) loaded else componentName)
                         }
-                    } catch (_: Exception) {}
+                    } else humanizeTileLabel(id)
+                } catch (_: Exception) {
+                    humanizeTileLabel(id)
                 }
             }
-
-            // Resolve friendly label: KNOWN_TILES -> PackageManager ServiceInfo -> humanizeTileLabel
-            val label = when {
-                known != null -> known.first
-                componentName != null -> {
-                    try {
-                        val cn = android.content.ComponentName.unflattenFromString(componentName)
-                        if (cn != null) {
-                            val pm = context.packageManager
-                            val serviceInfo = pm.getServiceInfo(cn, 0)
-                            val loaded = serviceInfo.loadLabel(pm).toString()
-                            if (loaded.isNotBlank() && !loaded.contains(".") && !loaded.endsWith("TileService") && !loaded.endsWith("Service")) {
-                                loaded
-                            } else {
-                                humanizeTileLabel(if (loaded.isNotBlank()) loaded else componentName)
-                            }
-                        } else humanizeTileLabel(id)
-                    } catch (_: Exception) {
-                        humanizeTileLabel(id)
-                    }
-                }
-                else -> humanizeTileLabel(id)
-            }
-
-            val capability = known?.second ?: TileCapability.FULL_TOGGLE
-            val isActive = queryTileActiveState(id)
-            TileDefinition(
-                id = canonical,
-                label = label,
-                isActive = isActive,
-                capability = capability,
-                componentName = componentName,
-                settingsAction = TILE_SETTINGS_ACTIONS[canonical] ?: TILE_SETTINGS_ACTIONS[id],
-                subtitle = queryTileSubtitle(canonical),
-                customIcon = customIcon,
-            )
+            else -> humanizeTileLabel(id)
         }
+
+        val capability = known?.second ?: TileCapability.FULL_TOGGLE
+        val isActive = queryTileActiveState(id)
+        return TileDefinition(
+            id = canonical,
+            label = label,
+            isActive = isActive,
+            capability = capability,
+            componentName = componentName,
+            settingsAction = TILE_SETTINGS_ACTIONS[canonical] ?: TILE_SETTINGS_ACTIONS[id],
+            subtitle = queryTileSubtitle(canonical),
+            customIcon = customIcon,
+        )
     }
+
+    /**
+     * Tiles for the "More" page: everything that works on this phone and is not in [shownIds].
+     * [own] are the user's own tiles that did not fit on the main page; they come first.
+     */
+    suspend fun moreTiles(shownIds: List<String>, own: List<TileDefinition>): List<TileDefinition> =
+        withContext(Dispatchers.IO) {
+            val taken = shownIds.map { canonicalTileId(it) }.toMutableSet()
+            val result = own.filter { taken.add(canonicalTileId(it.id)) }.toMutableList()
+            // Tiles added by other apps can only be pressed through Shizuku, which also lists them.
+            val fromApps = governor.getCurrentTiles().split(",").map { it.trim() }.filter { it.startsWith("custom(") }
+            (MORE_TILES + fromApps).forEach { token ->
+                if (taken.add(canonicalTileId(token))) result.add(buildTile(token))
+            }
+            result
+        }
+
+    /** The same tiles with their current on/off state. */
+    suspend fun withCurrentState(tiles: List<TileDefinition>): List<TileDefinition> =
+        withContext(Dispatchers.IO) {
+            tiles.map { it.copy(isActive = queryTileActiveState(it.id), subtitle = queryTileSubtitle(it.id)) }
+        }
 
     private fun drawableToImageBitmap(drawable: android.graphics.drawable.Drawable): androidx.compose.ui.graphics.ImageBitmap? {
         return try {
@@ -259,6 +291,8 @@ class TileRepository(
 
     private fun queryTileSubtitle(id: String): String? {
         val key = id.lowercase()
+        // The state of another app's tile cannot be read; do not mistake it for a built-in one.
+        if (key.startsWith("custom(") || key.contains("/")) return null
         return try {
             when {
                 key.contains("wifi") || key.contains("internet") -> {
@@ -305,13 +339,7 @@ class TileRepository(
                     if (torchEnabled) "On" else null
                 }
                 key.contains("hotspot") -> {
-                    val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                    val isAp = try {
-                        val m = wm?.javaClass?.getDeclaredMethod("isWifiApEnabled")
-                        m?.isAccessible = true
-                        (m?.invoke(wm) as? Boolean) == true
-                    } catch (_: Exception) { false }
-                    if (isAp) "Active" else null
+                    if (isHotspotOn()) "Active" else null
                 }
                 key.contains("dnd") -> {
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -346,8 +374,22 @@ class TileRepository(
         } catch (_: Exception) { null }
     }
 
+    /** The phone keeps the latest hotspot state in a sticky broadcast: 12 = turning on, 13 = on. */
+    private fun isHotspotOn(): Boolean {
+        val filter = android.content.IntentFilter("android.net.wifi.WIFI_AP_STATE_CHANGED")
+        val last = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(null, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            context.registerReceiver(null, filter)
+        }
+        val state = last?.getIntExtra("wifi_state", -1) ?: -1
+        return state == 12 || state == 13
+    }
+
     private fun queryTileActiveState(id: String): Boolean {
         val key = id.lowercase()
+        // The state of another app's tile cannot be read; do not mistake it for a built-in one.
+        if (key.startsWith("custom(") || key.contains("/")) return false
         return try {
             when {
                 key.contains("wifi") || key.contains("internet") -> {
@@ -388,14 +430,7 @@ class TileRepository(
                     val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
                     try { tm?.isDataEnabled == true } catch (_: Exception) { false }
                 }
-                key.contains("hotspot") -> {
-                    val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                    try {
-                        val m = wm?.javaClass?.getDeclaredMethod("isWifiApEnabled")
-                        m?.isAccessible = true
-                        (m?.invoke(wm) as? Boolean) == true
-                    } catch (_: Exception) { false }
-                }
+                key.contains("hotspot") -> isHotspotOn()
                 key.contains("mute") || key.contains("sound") -> {
                     val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
                     am?.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL

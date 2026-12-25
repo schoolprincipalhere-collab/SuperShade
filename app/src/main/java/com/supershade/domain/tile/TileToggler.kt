@@ -1,5 +1,6 @@
 package com.supershade.domain.tile
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -11,7 +12,13 @@ import com.supershade.shizuku.StatusBarGovernor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+
+/** Lets non-UI code ask the open panel to close. */
+object PanelEvents {
+    val closeRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+}
 
 class TileToggler(
     private val context: Context,
@@ -39,6 +46,10 @@ class TileToggler(
 
         try {
             when {
+                // Tiles of other apps. Checked first, because their long names can contain words
+                // such as "data" or "sync" that belong to the built-in tiles below.
+                isAppTile(tile) -> pressAppTile(tile)
+
                 // Flashlight: direct CameraManager
                 id.contains("flashlight") -> toggleFlashlight(newState)
 
@@ -114,7 +125,7 @@ class TileToggler(
                     } else {
                         val intent = Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        try { context.startActivity(intent) } catch (_: Exception) { openSettings(tile) }
+                        try { openScreen(intent) } catch (_: Exception) { openSettings(tile) }
                     }
                     tileRepo?.reload()
                 }
@@ -140,7 +151,7 @@ class TileToggler(
                         try {
                             val panelIntent = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(panelIntent)
+                            openScreen(panelIntent)
                         } catch (_: Exception) {
                             openSettings(tile)
                         }
@@ -155,7 +166,7 @@ class TileToggler(
                         try {
                             val panelIntent = Intent(Settings.Panel.ACTION_NFC)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(panelIntent)
+                            openScreen(panelIntent)
                         } catch (_: Exception) {
                             openSettings(tile)
                         }
@@ -167,7 +178,7 @@ class TileToggler(
                     try {
                         val panelIntent = Intent(Settings.Panel.ACTION_VOLUME)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(panelIntent)
+                        openScreen(panelIntent)
                     } catch (_: Exception) {
                         openSettings(tile)
                     }
@@ -181,7 +192,7 @@ class TileToggler(
                         try {
                             val intent = Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
+                            openScreen(intent)
                         } catch (_: Exception) {
                             openSettings(tile)
                         }
@@ -198,7 +209,7 @@ class TileToggler(
                         try {
                             val panelIntent = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(panelIntent)
+                            openScreen(panelIntent)
                         } catch (_: Exception) {
                             openSettings(tile)
                         }
@@ -207,13 +218,11 @@ class TileToggler(
 
                 // Hotspot / Tethering: Shizuku privileged or native tether settings
                 id.contains("hotspot") -> {
-                    if (governor.canRunPrivileged) {
-                        governor.runShell("cmd", "connectivity", "tether", if (newState) "start-tethering" else "stop-tethering")
-                    } else {
+                    if (!switchHotspot(newState)) {
                         try {
                             val tetherIntent = Intent("android.settings.TETHER_SETTINGS")
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(tetherIntent)
+                            openScreen(tetherIntent)
                         } catch (_: Exception) {
                             openSettings(tile)
                         }
@@ -322,13 +331,58 @@ class TileToggler(
         }
     }
 
+    /** Switches the real hotspot through Shizuku. False means it could not, so the settings page is needed. */
+    private suspend fun switchHotspot(on: Boolean): Boolean {
+        if (!governor.canRunPrivileged) return false
+        val apk = context.applicationInfo.sourceDir
+        val command = "CLASSPATH='$apk' app_process / ${HotspotMain::class.java.name} " +
+            (if (on) "on" else "off") + " >/dev/null 2>&1"
+        return governor.runShell("sh", "-c", command)
+    }
+
+    private fun isAppTile(tile: TileDefinition): Boolean =
+        tile.id.startsWith("custom(") || tile.id.contains("/")
+
+    /** Presses another app's tile through Shizuku, or opens that app when Shizuku is not available. */
+    private suspend fun pressAppTile(tile: TileDefinition) {
+        val name = tile.componentName ?: tile.id.removePrefix("custom(").removeSuffix(")")
+        val component = ComponentName.unflattenFromString(name) ?: return
+        if (governor.canRunPrivileged) {
+            // Android only presses tiles that are in the phone's original panel, so add it if needed.
+            val installed = governor.getCurrentTiles()
+            val present = installed.split(",").any { entry ->
+                val token = entry.trim()
+                token.startsWith("custom(") &&
+                    ComponentName.unflattenFromString(token.removePrefix("custom(").removeSuffix(")")) == component
+            }
+            if (installed.isNotBlank() && !present) {
+                governor.runShell("cmd", "statusbar", "add-tile", component.flattenToString())
+                delay(800L)
+            }
+            governor.clickTile(component.flattenToString())
+            return
+        }
+        val launch = context.packageManager.getLaunchIntentForPackage(component.packageName)
+        if (launch != null) {
+            try { openScreen(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        } else {
+            openSettings(tile)
+        }
+    }
+
+    /** Opens a phone screen and closes the panel, which would otherwise cover it. */
+    private fun openScreen(intent: Intent) {
+        context.startActivity(intent)
+        PanelEvents.closeRequests.tryEmit(Unit)
+    }
+
     private fun launchWriteSettingsOrSettings(tile: TileDefinition) {
         try {
             val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
                 data = android.net.Uri.parse("package:${context.packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            openScreen(intent)
         } catch (_: Exception) {
             openSettings(tile)
         }
@@ -447,7 +501,7 @@ class TileToggler(
             else -> Settings.ACTION_SETTINGS
         }
         try {
-            context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            openScreen(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {}
     }
 }
