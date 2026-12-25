@@ -26,6 +26,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.supershade.ui.theme.BackdropTheme
+import com.supershade.ui.theme.ShadeTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.supershade.ui.shade.ShadeRoot
@@ -103,18 +104,18 @@ class ShadeWindowManager(
     init {
         scope.launch {
             viewModel.state
-                .map { it.backdropTheme to it.backdropOpacity }
+                .map { Triple(it.backdropTheme, it.backdropOpacity, it.theme == ShadeTheme.OneUI) }
                 .distinctUntilChanged()
-                .collect { (backdrop, opacity) ->
-                    applyBackdropTheme(backdrop, opacity)
+                .collect { (backdrop, opacity, noBlur) ->
+                    applyBackdropTheme(backdrop, opacity, noBlur)
                 }
         }
     }
 
-    private fun applyBackdropTheme(backdrop: BackdropTheme, opacity: Float = 0.78f) {
+    private fun applyBackdropTheme(backdrop: BackdropTheme, opacity: Float = 0.78f, noBlur: Boolean = false) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val density = context.resources.displayMetrics.density
-            if (opacity >= 0.99f || backdrop == BackdropTheme.OPAQUE) {
+            if (noBlur || opacity >= 0.99f || backdrop == BackdropTheme.OPAQUE) {
                 @Suppress("DEPRECATION")
                 params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
                 params.blurBehindRadius = 0
@@ -163,7 +164,7 @@ class ShadeWindowManager(
         val owner = ShadeLifecycleOwner().also { lifecycleOwner = it }
         owner.start()
         val s = viewModel.state.value
-        applyBackdropTheme(s.backdropTheme, s.backdropOpacity)
+        applyBackdropTheme(s.backdropTheme, s.backdropOpacity, s.theme == ShadeTheme.OneUI)
 
         val view = ComposeView(context).apply {
             setViewTreeLifecycleOwner(owner)
