@@ -1,0 +1,508 @@
+package com.supershade.ui.shade
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.provider.Settings
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.supershade.domain.audio.AudioRepository
+import com.supershade.domain.tile.TileDefinition
+import com.supershade.domain.tile.humanizeTileLabel
+import com.supershade.haptics.LocalSuperHaptics
+import com.supershade.haptics.SuperHaptics
+import com.supershade.settings.TileShape
+import com.supershade.ui.theme.M3ExpressiveShapes
+import com.supershade.ui.theme.toComposeShape
+import kotlin.math.roundToInt
+
+// ── Easy things to change ────────────────────────────────────────────────────
+private val OnColor = Color.White            // tile colour when ON
+private val OnIconColor = Color.Black        // icon colour when ON
+private val OffLineColor = Color.White.copy(alpha = 0.28f) // outline when OFF
+private const val COLUMNS = 3
+private const val MAX_TILES = 12
+
+private val TriangleTileShape: Shape = GenericShape { s, _ ->
+    moveTo(s.width * 0.5f, 0f)
+    lineTo(s.width, s.height * 0.92f)
+    lineTo(0f, s.height * 0.92f)
+    close()
+}
+
+/** Turns the app's "tile shape" setting into the shape of the simple tiles. */
+private fun simpleTileShape(tileShape: TileShape): Shape = when (tileShape) {
+    TileShape.CIRCLE, TileShape.PILL -> CircleShape
+    TileShape.SOFT -> TriangleTileShape
+    TileShape.SHARP -> RoundedCornerShape(6.dp)
+    TileShape.ROUNDED -> RoundedCornerShape(12.dp)
+    TileShape.SQUIRCLE -> RoundedCornerShape(19.dp)
+    TileShape.LEAF -> RoundedCornerShape(topStart = 24.dp, topEnd = 6.dp, bottomEnd = 24.dp, bottomStart = 6.dp)
+    TileShape.CLOVER -> M3ExpressiveShapes.Clover4.toComposeShape()
+    TileShape.BURST -> M3ExpressiveShapes.SoftBurst8.toComposeShape()
+}
+
+/** Thin line icons for the common tiles; everything else keeps its normal icon. */
+private fun simpleTileIcon(tile: TileDefinition): ImageVector {
+    val key = tile.id.lowercase()
+    return when {
+        key == "cell" -> Icons.Outlined.Language
+        key == "flashlight" -> Icons.Outlined.FlashlightOn
+        key == "battery" -> Icons.Outlined.BatterySaver
+        key == "location" -> Icons.Outlined.LocationOn
+        key == "night" -> Icons.Outlined.Visibility
+        key == "mute" -> if (tile.isActive) Icons.AutoMirrored.Outlined.VolumeOff else Icons.Outlined.Notifications
+        else -> tileIcon(tile.id, tile.isActive, tile.subtitle)
+    }
+}
+
+@Composable
+fun SimpleTile(
+    tile: TileDefinition,
+    tileShape: TileShape,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
+    val shape = remember(tileShape) { simpleTileShape(tileShape) }
+    val iconColor = if (tile.isActive) OnIconColor else Color.White
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Switch,
+                onLongClick = onLongClick,
+                onClick = {
+                    if (tile.isActive) haptics.tileToggleOff() else haptics.tileToggleOn()
+                    onClick()
+                },
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .clip(shape)
+                .background(if (tile.isActive) OnColor else Color.Transparent)
+                .border(1.dp, if (tile.isActive) Color.Transparent else OffLineColor, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            val icon = simpleTileIcon(tile)
+            val customIcon = tile.customIcon
+            val place = Modifier
+                .padding(top = if (tileShape == TileShape.SOFT) 14.dp else 0.dp)
+                .size(if (tileShape == TileShape.SOFT) 22.dp else 26.dp)
+            if (icon == Icons.Filled.Widgets && customIcon != null) {
+                Image(
+                    bitmap = customIcon,
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(iconColor),
+                    modifier = place,
+                )
+            } else {
+                Icon(icon, contentDescription = null, tint = iconColor, modifier = place)
+            }
+        }
+        Text(
+            text = tile.label.ifBlank { humanizeTileLabel(tile.id) },
+            color = Color.White.copy(alpha = if (tile.isActive) 1f else 0.6f),
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The whole quick settings page: tiles, brightness line and volume line. */
+@Composable
+fun SimplePanel(
+    tiles: List<TileDefinition>,
+    tileShape: TileShape,
+    brightness: Int,
+    onBrightnessChange: (Int) -> Unit,
+    onTileClick: (TileDefinition) -> Unit,
+    onTileLongClick: (TileDefinition) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 28.dp, end = 28.dp, top = 28.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        tiles.take(MAX_TILES).chunked(COLUMNS).forEach { rowTiles ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                rowTiles.forEach { tile ->
+                    Box(modifier = Modifier.weight(1f)) {
+                        SimpleTile(
+                            tile = tile,
+                            tileShape = tileShape,
+                            onClick = { onTileClick(tile) },
+                            onLongClick = { onTileLongClick(tile) },
+                        )
+                    }
+                }
+                repeat(COLUMNS - rowTiles.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.padding(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BrightnessLine(brightness = brightness, onBrightnessChange = onBrightnessChange)
+            VolumeLine()
+        }
+    }
+}
+
+@Composable
+private fun BrightnessLine(
+    brightness: Int,
+    onBrightnessChange: (Int) -> Unit,
+) {
+    val context = LocalContext.current
+    val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
+    var isDragging by remember { mutableStateOf(false) }
+    var value by remember { mutableFloatStateOf(brightness.toFloat().coerceIn(1f, 255f)) }
+    var isAuto by remember { mutableStateOf(readAutoBrightness(context)) }
+
+    LaunchedEffect(brightness) {
+        if (!isDragging) value = brightness.toFloat().coerceIn(1f, 255f)
+    }
+
+    SliderRow(
+        startIcon = Icons.Outlined.LightMode,
+        startDescription = null,
+        onStartClick = null,
+        endIcon = if (isAuto) Icons.Outlined.BrightnessAuto else Icons.Outlined.LightMode,
+        endDescription = if (isAuto) "Turn auto brightness off" else "Turn auto brightness on",
+        onEndClick = {
+            haptics.lightTap()
+            isAuto = toggleAutoBrightness(context, isAuto)
+        },
+        sliderDescription = "Screen brightness",
+        fraction = (value - 1f) / 254f,
+        onDragging = { isDragging = it },
+        onChange = { fraction ->
+            val newValue = (1f + fraction * 254f).roundToInt().coerceIn(1, 255)
+            if (newValue / 16 != value.roundToInt() / 16) haptics.sliderTick()
+            value = newValue.toFloat()
+            onBrightnessChange(newValue)
+        },
+    )
+}
+
+@Composable
+private fun VolumeLine() {
+    val context = LocalContext.current
+    val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
+    val audioManager = remember(context) { context.getSystemService(AudioManager::class.java) }
+    val audioRepo = remember(context) { AudioRepository(context) }
+    val maxVolume = remember(audioManager) {
+        audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    }
+    var isDragging by remember { mutableStateOf(false) }
+    var volume by remember {
+        mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat())
+    }
+
+    // Follows the phone's volume buttons.
+    LaunchedEffect(audioRepo) {
+        audioRepo.musicVolume.collect { if (!isDragging) volume = it.current.toFloat() }
+    }
+
+    fun setVolume(newVolume: Int) {
+        if (newVolume.toFloat() == volume) return
+        haptics.sliderTick()
+        volume = newVolume.toFloat()
+        try {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, 0)
+        } catch (_: Exception) {}
+    }
+
+    SliderRow(
+        startIcon = Icons.AutoMirrored.Outlined.VolumeOff,
+        startDescription = "Mute",
+        onStartClick = { setVolume(0) },
+        endIcon = Icons.AutoMirrored.Outlined.VolumeUp,
+        endDescription = null,
+        onEndClick = null,
+        sliderDescription = "Media volume",
+        fraction = volume / maxVolume,
+        onDragging = { isDragging = it },
+        onChange = { fraction -> setVolume((fraction * maxVolume).roundToInt().coerceIn(0, maxVolume)) },
+    )
+}
+
+@Composable
+private fun SliderRow(
+    startIcon: ImageVector,
+    startDescription: String?,
+    onStartClick: (() -> Unit)?,
+    endIcon: ImageVector,
+    endDescription: String?,
+    onEndClick: (() -> Unit)?,
+    sliderDescription: String,
+    fraction: Float,
+    onDragging: (Boolean) -> Unit,
+    onChange: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SliderIcon(startIcon, startDescription, 18, onStartClick)
+        LineSlider(
+            fraction = fraction.coerceIn(0f, 1f),
+            description = sliderDescription,
+            onDragging = onDragging,
+            onChange = onChange,
+            modifier = Modifier.weight(1f),
+        )
+        SliderIcon(endIcon, endDescription, 24, onEndClick)
+    }
+}
+
+@Composable
+private fun SliderIcon(
+    icon: ImageVector,
+    description: String?,
+    sizeDp: Int,
+    onClick: (() -> Unit)?,
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(sizeDp.dp))
+    }
+}
+
+/** A thin straight line with a round white knob. */
+@Composable
+private fun LineSlider(
+    fraction: Float,
+    description: String,
+    onDragging: (Boolean) -> Unit,
+    onChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnChange by rememberUpdatedState(onChange)
+    val currentOnDragging by rememberUpdatedState(onDragging)
+
+    Canvas(
+        modifier = modifier
+            .height(40.dp)
+            .semantics {
+                contentDescription = description
+                progressBarRangeInfo = ProgressBarRangeInfo(current = fraction, range = 0f..1f)
+                setProgress { target ->
+                    currentOnChange(target.coerceIn(0f, 1f))
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    currentOnChange((offset.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { currentOnDragging(true) },
+                    onDragEnd = { currentOnDragging(false) },
+                    onDragCancel = { currentOnDragging(false) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        currentOnChange((change.position.x / size.width).coerceIn(0f, 1f))
+                    },
+                )
+            },
+    ) {
+        val knobRadius = 9.dp.toPx()
+        val lineWidth = 2.5.dp.toPx()
+        val y = size.height / 2f
+        val startX = knobRadius
+        val endX = size.width - knobRadius
+        val knobX = startX + (endX - startX) * fraction
+        drawLine(
+            color = Color.White.copy(alpha = 0.35f),
+            start = Offset(startX, y),
+            end = Offset(endX, y),
+            strokeWidth = lineWidth,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = Color.White,
+            start = Offset(startX, y),
+            end = Offset(knobX, y),
+            strokeWidth = lineWidth,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(color = Color.White, radius = knobRadius, center = Offset(knobX, y))
+    }
+}
+
+/** Gear and page dots at the bottom. Tap: phone settings. Hold: edit tiles. */
+@Composable
+fun SimplePanelFooter(
+    currentPage: Int,
+    onEditTiles: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClick = {
+                        haptics.sheetDetent()
+                        onEditTiles()
+                    },
+                    onClick = {
+                        haptics.lightTap()
+                        try {
+                            context.startActivity(
+                                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {}
+                        onDismiss()
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Settings,
+                contentDescription = "Settings. Hold to edit tiles",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(2) { page ->
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (page == currentPage) 1f else 0.35f)),
+                )
+            }
+        }
+    }
+}
+
+private fun readAutoBrightness(context: Context): Boolean = try {
+    Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) ==
+        Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+} catch (_: Exception) {
+    false
+}
+
+/** Switches auto brightness and returns the new state. */
+private fun toggleAutoBrightness(context: Context, isAuto: Boolean): Boolean = try {
+    if (Settings.System.canWrite(context)) {
+        Settings.System.putInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            if (isAuto) Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            else Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
+        )
+        !isAuto
+    } else {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                android.net.Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        isAuto
+    }
+} catch (_: Exception) {
+    isAuto
+}

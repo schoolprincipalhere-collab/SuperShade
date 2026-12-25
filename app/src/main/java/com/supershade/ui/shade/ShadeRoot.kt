@@ -148,6 +148,9 @@ fun ShadeRoot(
         }
     }
 
+    // One UI style uses the plain black panel from SimplePanel.kt
+    val isSimple = state.theme == ShadeTheme.OneUI
+
     val isAmoled = state.darkThemeMode == com.supershade.ui.theme.DarkThemeMode.AMOLED
     val themeWrapper: @Composable (@Composable () -> Unit) -> Unit = when (state.theme) {
         ShadeTheme.Pixel -> { content ->
@@ -211,7 +214,7 @@ fun ShadeRoot(
     var isSettled by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(
-        initialPage = if (state.activePanel == ShadePanel.QUICK_SETTINGS) 1 else 0,
+        initialPage = if (state.activePanel == ShadePanel.QUICK_SETTINGS || (isSimple && state.splitGestureMode.isTogether)) 1 else 0,
         pageCount = { 2 }
     )
 
@@ -267,7 +270,15 @@ fun ShadeRoot(
         }
     }
 
-    val isTogether = state.splitGestureMode.isTogether
+    // "Together" mode has no left/right split, so the simple panel always opens on the tiles page.
+    LaunchedEffect(state.isOpen, isSimple, state.splitGestureMode) {
+        if (isSimple && state.splitGestureMode.isTogether) {
+            viewModel.setActivePanel(ShadePanel.QUICK_SETTINGS)
+            pagerState.scrollToPage(1)
+        }
+    }
+
+    val isTogether = state.splitGestureMode.isTogether && !isSimple
     val activePanel = state.activePanel
 
     val nestedScrollConnection = remember(isTogether, isQsExpanded, activePanel, isEditingTiles) {
@@ -385,13 +396,14 @@ fun ShadeRoot(
                     exit  = slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 460f)) { -it } + fadeOut(tween(160)),
                 ) {
                     val glassBackdrop = when {
+                        isSimple -> Color.Black.copy(alpha = 0.90f)
                         opacity >= 0.99f -> {
                             if (isAmoled) Color(0xFF000000) else MaterialTheme.colorScheme.surface
                         }
                         isAmoled -> Color(0xFF05070A).copy(alpha = opacity)
                         else -> MaterialTheme.colorScheme.surface.copy(alpha = opacity)
                     }
-                    val isTogether = state.splitGestureMode.isTogether
+                    val isTogether = state.splitGestureMode.isTogether && !isSimple
                     val isCombined = isTogether ||
                                      state.splitGestureMode == SplitGestureMode.ALWAYS_NOTIFICATIONS ||
                                      state.splitGestureMode == SplitGestureMode.ALWAYS_QUICK_SETTINGS
@@ -609,7 +621,7 @@ fun ShadeRoot(
                                     },
                                     onLockScreen = { viewModel.lockScreen() },
                                 )
-                            } else {
+                            } else if (!isSimple) {
                                 StatusBarRow(
                                     statusBar = state.statusBar,
                                     isEditing = isEditingTiles,
@@ -904,7 +916,7 @@ fun ShadeRoot(
                                     }
 
                                     // Notification category bar
-                                    val showCategoriesSplit = state.showCategoryBar &&
+                                    val showCategoriesSplit = !isSimple && state.showCategoryBar &&
                                         state.classificationMode != com.supershade.settings.ClassificationMode.UNIFIED &&
                                         state.allNotifications.isNotEmpty()
                                     if (showCategoriesSplit) {
@@ -997,6 +1009,15 @@ fun ShadeRoot(
                                                 onToggleCollapse = { mediaCollapsed = !mediaCollapsed },
                                             )
                                         }
+                                    } else if (isSimple && !isEditingTiles) {
+                                        SimplePanel(
+                                            tiles = state.tiles,
+                                            tileShape = state.tileShape,
+                                            brightness = state.brightness,
+                                            onBrightnessChange = { viewModel.setBrightness(it) },
+                                            onTileClick = handleTileClick,
+                                            onTileLongClick = { viewModel.openTileDetail(it) },
+                                        )
                                     } else {
                                         QuickSettingsGrid(
                                             tiles = state.tiles,
@@ -1005,7 +1026,7 @@ fun ShadeRoot(
                                             isExpanded = true,
                                             tileShape = state.tileShape,
                                             tileSize = state.tileSize,
-                                            tileColumns = state.tileColumns,
+                                            tileColumns = if (isSimple) com.supershade.settings.TileGridColumns.COMFORTABLE else state.tileColumns,
                                             showWideCards = state.showWideCards,
                                             isEditing = isEditingTiles,
                                             onToggleEdit = { isEditingTiles = !isEditingTiles },
@@ -1019,17 +1040,7 @@ fun ShadeRoot(
                                             onRestoreDeviceControl = { viewModel.setDeviceControlMode(com.supershade.settings.DeviceControlMode.SHOW_WHEN_EXPANDED) },
                                         )
 
-                                        if (state.theme == ShadeTheme.OneUI) {
-                                            OneUIDeviceControlRow(
-                                                mode = state.deviceControlMode,
-                                                isExpanded = true,
-                                                isEditing = isEditingTiles,
-                                                onRemove = { viewModel.setDeviceControlMode(com.supershade.settings.DeviceControlMode.DONT_SHOW) },
-                                                onChangeMode = { viewModel.setDeviceControlMode(it) },
-                                                onDismissShade = onDismiss,
-                                            )
-                                        }
-
+                                        if (!isSimple) {
                                         // Full tactile sliders island (Brightness & Volume)
                                         Surface(
                                             shape = shapeScheme.container,
@@ -1071,6 +1082,7 @@ fun ShadeRoot(
                                                 onToggleCollapse = { mediaCollapsed = !mediaCollapsed },
                                             )
                                         }
+                                        } // end if !isSimple
                                     }
                                 }
                             }
@@ -1079,7 +1091,17 @@ fun ShadeRoot(
                 } // end else isTogether
 
                         // Bottom Panel Switcher Pill (accessibility and quick-switching dock)
-                        if (state.showPanelSwitcherPill) {
+                        if (isSimple && !isEditingTiles) {
+                            SimplePanelFooter(
+                                currentPage = pagerState.currentPage,
+                                onEditTiles = {
+                                    isEditingTiles = true
+                                    viewModel.setActivePanel(ShadePanel.QUICK_SETTINGS)
+                                },
+                                onDismiss = onDismiss,
+                            )
+                        }
+                        if (!isSimple && state.showPanelSwitcherPill) {
                             if (!isCombined) {
                                 // Separate (Split) mode: Horizontal segmented pill dock
                                 Row(
