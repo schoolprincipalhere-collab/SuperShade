@@ -175,6 +175,21 @@
             </intent-filter>
         </activity>
 
+        <!-- Bank mode: own app icon that switches SuperShade and its Accessibility off and on -->
+        <activity
+            android:name=".ui.shortcut.BankModeActivity"
+            android:exported="true"
+            android:icon="@android:drawable/ic_lock_lock"
+            android:label="Bank mode"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Quick Settings Tile Service -->
         <service
             android:name=".service.SuperShadeTileService"
