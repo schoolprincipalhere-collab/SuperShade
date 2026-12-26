@@ -423,6 +423,18 @@ fun SimpleMenu(
                 if (banners) haptics.tileToggleOn() else haptics.tileToggleOff()
             }
             Line()
+            MenuRow("Bank mode") {
+                haptics.lightTap()
+                try {
+                    context.startActivity(
+                        Intent(context, com.supershade.ui.shortcut.BankModeActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (_: Exception) {}
+                onClose()
+                com.supershade.domain.tile.PanelEvents.closeRequests.tryEmit(Unit)
+            }
+            Line()
             MenuRow("SuperShade settings") {
                 haptics.lightTap()
                 onOpenAppSettings()
