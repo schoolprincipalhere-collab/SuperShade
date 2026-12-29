@@ -8,7 +8,10 @@ import android.content.Intent
 import android.os.IBinder
 import com.supershade.R
 import com.supershade.overlay.GestureOverlay
+import com.supershade.overlay.OpenFrom
+import com.supershade.overlay.OpenFromPrefs
 import com.supershade.overlay.ShadeWindowManager
+import com.supershade.overlay.SideSwipeOverlay
 import com.supershade.settings.ShadeSettings
 import com.supershade.shizuku.ShizukuPlusConnector
 import com.supershade.shizuku.StatusBarGovernor
@@ -54,6 +57,7 @@ class ShadeService : Service() {
     private val windowManager: ShadeWindowManager by inject()
     private val headsUpOverlay: HeadsUpOverlay by inject()
     private var gestureOverlay: GestureOverlay? = null
+    private var sideSwipeOverlay: SideSwipeOverlay? = null
 
     companion object {
         const val CHANNEL_ID = "supershade_service"
@@ -89,7 +93,25 @@ class ShadeService : Service() {
                 }
             },
         )
-        gestureOverlay?.attach()
+
+        // The panel opens either from the top or from one side, never both.
+        val side = SideSwipeOverlay(
+            context = this,
+            isShadeOpen = { shadeViewModel.state.value.isOpen },
+            onOpen = { shadeViewModel.open(expandQs = true) },
+        )
+        sideSwipeOverlay = side
+        OpenFromPrefs.flow(this)
+            .onEach { openFrom ->
+                if (openFrom == OpenFrom.TOP) {
+                    side.detach()
+                    gestureOverlay?.attach()
+                } else {
+                    gestureOverlay?.detach()
+                    side.attach(openFrom)
+                }
+            }
+            .launchIn(scope)
 
         // Show peek cards for new notifications when the shade panel is closed.
         notificationRepo.newNotifications
@@ -169,6 +191,8 @@ class ShadeService : Service() {
         super.onDestroy()
         gestureOverlay?.detach()
         gestureOverlay = null
+        sideSwipeOverlay?.detach()
+        sideSwipeOverlay = null
         headsUpOverlay.destroy()
         windowManager.hide()
 

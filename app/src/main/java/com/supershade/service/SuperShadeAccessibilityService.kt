@@ -61,6 +61,7 @@ class SuperShadeAccessibilityService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var touchCaptureView: View? = null
     @Volatile private var isSuperShadeActive = false
+    @Volatile private var opensFromTop = true
     @Volatile private var currentSplitGestureMode = com.supershade.settings.SplitGestureMode.SEPARATE_70_30
     /** Epoch-ms of the last time SuperShade was opened via TYPE_WINDOWS_CHANGED; used to debounce false triggers. */
     @Volatile private var lastShadeOpenTimeMs = 0L
@@ -89,14 +90,20 @@ class SuperShadeAccessibilityService : AccessibilityService() {
             }
             .launchIn(scope)
 
-        combine(settings.isActive, settings.blockSystemShade) { active, block ->
-            active to block
+        combine(
+            settings.isActive,
+            settings.blockSystemShade,
+            com.supershade.overlay.OpenFromPrefs.flow(this),
+        ) { active, block, openFrom ->
+            Triple(active, block, openFrom)
         }
             .distinctUntilChanged()
-            .onEach { (active, block) ->
+            .onEach { (active, block, openFrom) ->
                 isSuperShadeActive = active
+                opensFromTop = openFrom == com.supershade.overlay.OpenFrom.TOP
                 if (active) {
-                    attachAccessibilityTouchCapture()
+                    // When the panel opens from a side, a swipe from the top must do nothing.
+                    if (opensFromTop) attachAccessibilityTouchCapture() else detachAccessibilityTouchCapture()
                     if (block) {
                         governor.disableExpansion()
                     } else {
@@ -289,7 +296,7 @@ class SuperShadeAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!isSuperShadeActive || event == null) return
+        if (!isSuperShadeActive || !opensFromTop || event == null) return
 
         when (event.eventType) {
             // Real system shade expansion updates the window list.
@@ -470,7 +477,7 @@ class SuperShadeAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (isSuperShadeActive) {
+        if (isSuperShadeActive && opensFromTop) {
             detachAccessibilityTouchCapture()
             attachAccessibilityTouchCapture()
         }
@@ -479,8 +486,11 @@ class SuperShadeAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         detachAccessibilityTouchCapture()
-        shadeWindowManager.hide()
-        governor.restoreSystemStatusBarBlocking()
+        // Opening from a side works without Accessibility, so ShadeService keeps the block in place.
+        if (opensFromTop || !isSuperShadeActive) {
+            shadeWindowManager.hide()
+            governor.restoreSystemStatusBarBlocking()
+        }
         scope.cancel()
         instance = null
     }
