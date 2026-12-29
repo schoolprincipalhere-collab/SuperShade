@@ -3,6 +3,9 @@ package com.supershade.ui.shade
 import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.platform.LocalContext
+import com.supershade.overlay.OpenFrom
+import com.supershade.overlay.OpenFromPrefs
+import androidx.compose.runtime.collectAsState
 import com.supershade.haptics.LocalSuperHaptics
 import com.supershade.haptics.SuperHaptics
 import com.supershade.ui.shade.pixel.PixelHeader
@@ -139,6 +142,7 @@ fun ShadeRoot(
     var showPowerMenu by remember { mutableStateOf(false) }
     var simpleOverlay by remember { mutableStateOf(SimpleOverlay.NONE) }
     remember { PanelStyle.load(context) }
+    val openFrom by remember { OpenFromPrefs.flow(context) }.collectAsState()
 
     val categoryCounts by remember {
         derivedStateOf {
@@ -218,6 +222,7 @@ fun ShadeRoot(
     }
     closeGesture.enabled = state.isOpen && !isEditingTiles && simpleOverlay == SimpleOverlay.NONE
     closeGesture.onClose = onDismiss
+    closeGesture.direction = if (openFrom == OpenFrom.BOTTOM) 1f else -1f
     if (isSimple && state.isOpen) CloseOnHomeGesture(onClose = onDismiss)
 
     var openTimeMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -364,7 +369,7 @@ fun ShadeRoot(
             if (System.currentTimeMillis() - openTimeMs < 350L) return@BackHandler
             haptics.sheetDetent()
             coroutineScope.launch {
-                dragOffset.animateTo(-screenHeightPx, tween(180))
+                if (!isSimple || openFrom == OpenFrom.TOP) dragOffset.animateTo(-screenHeightPx, tween(180))
                 onDismiss()
             }
         }
@@ -413,8 +418,18 @@ fun ShadeRoot(
                 // Shade panel: expands down from the top, rounded bottom corners, frosted glass backdrop
                 AnimatedVisibility(
                     visible = state.isOpen,
-                    enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { -it } + fadeIn(tween(180)),
-                    exit  = slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 460f)) { -it } + fadeOut(tween(160)),
+                    enter = when (openFrom) {
+                        OpenFrom.TOP -> slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { -it }
+                        OpenFrom.LEFT -> slideInHorizontally(tween(220)) { -it }
+                        OpenFrom.RIGHT -> slideInHorizontally(tween(220)) { it }
+                        OpenFrom.BOTTOM -> slideInVertically(tween(220)) { it }
+                    } + fadeIn(tween(180)),
+                    exit = when (openFrom) {
+                        OpenFrom.TOP -> slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 460f)) { -it }
+                        OpenFrom.LEFT -> slideOutHorizontally(tween(200)) { -it }
+                        OpenFrom.RIGHT -> slideOutHorizontally(tween(200)) { it }
+                        OpenFrom.BOTTOM -> slideOutVertically(tween(200)) { it }
+                    } + fadeOut(tween(160)),
                 ) {
                     val glassBackdrop = when {
                         isSimple -> when {
@@ -510,7 +525,7 @@ fun ShadeRoot(
                                                 coroutineScope.launch { viewModel.setQsExpanded(false) }
                                             } else {
                                                 coroutineScope.launch {
-                                                    dragOffset.animateTo(-screenHeightPx, tween(180))
+                                                    if (!isSimple || openFrom == OpenFrom.TOP) dragOffset.animateTo(-screenHeightPx, tween(180))
                                                     onDismiss()
                                                 }
                                             }
@@ -1311,7 +1326,7 @@ fun ShadeRoot(
                                 .clickable {
                                     haptics.sheetDetent()
                                     coroutineScope.launch {
-                                        dragOffset.animateTo(-screenHeightPx, tween(180))
+                                        if (!isSimple || openFrom == OpenFrom.TOP) dragOffset.animateTo(-screenHeightPx, tween(180))
                                         onDismiss()
                                     }
                                 }

@@ -24,7 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Swipe up anywhere to close the simple panel.
+ * Swipe up (or down, see [direction]) anywhere to close the simple panel.
  *
  * Empty areas report through [drag] and [release]. Scrolling areas report through [connection]:
  * they scroll first, and once they cannot scroll further the same swipe moves the panel.
@@ -38,29 +38,36 @@ class SimpleCloseGesture(
     var enabled = true
     var onClose: () -> Unit = {}
 
-    private var position = 0f
+    /** -1: swipe up closes. 1: swipe down closes, for a panel that came from the bottom. */
+    var direction = -1f
+
+    // How far the panel has moved towards closed, in pixels. Never negative.
+    private var progress = 0f
 
     fun reset() {
-        position = 0f
+        progress = 0f
     }
 
     fun drag(dy: Float) {
         if (!enabled) return
-        val next = (position + dy).coerceIn(-heightPx, 0f)
-        if (next == position) return
-        position = next
-        scope.launch { offset.snapTo(next) }
+        val next = (progress + dy * direction).coerceIn(0f, heightPx)
+        if (next == progress) return
+        progress = next
+        val target = next * direction
+        scope.launch { offset.snapTo(target) }
     }
 
     fun release(velocityY: Float) {
-        if (!enabled || position == 0f) return
-        val farEnough = position < -56f * density && velocityY < 300f * density
-        val flicked = velocityY < -350f * density
+        if (!enabled || progress == 0f) return
+        val speed = velocityY * direction
+        val farEnough = progress > 56f * density && speed > -300f * density
+        val flicked = speed > 350f * density
         if (farEnough || flicked) {
-            scope.launch { offset.animateTo(-heightPx, tween(180)) }
+            val target = heightPx * direction
+            scope.launch { offset.animateTo(target, tween(180)) }
             onClose()
         } else {
-            position = 0f
+            progress = 0f
             scope.launch { offset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 600f)) }
         }
     }
@@ -68,20 +75,21 @@ class SimpleCloseGesture(
     val connection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             // Once the panel is moving, it follows the finger both ways before the list scrolls.
-            if (!enabled || position == 0f || available.y == 0f) return Offset.Zero
-            val before = position
+            if (!enabled || progress == 0f || available.y == 0f) return Offset.Zero
+            val before = progress
             drag(available.y)
-            return if (available.y < 0f) Offset(0f, available.y) else Offset(0f, position - before)
+            return if (available.y * direction > 0f) Offset(0f, available.y)
+            else Offset(0f, (progress - before) * direction)
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (!enabled || available.y >= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+            if (!enabled || available.y * direction <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
             drag(available.y)
             return Offset(0f, available.y)
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
-            if (!enabled || position == 0f) return Velocity.Zero
+            if (!enabled || progress == 0f) return Velocity.Zero
             release(available.y)
             return Velocity(0f, available.y)
         }

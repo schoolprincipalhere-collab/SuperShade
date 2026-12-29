@@ -388,6 +388,7 @@ fun SimpleMenu(
     val context = LocalContext.current
     val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
     var banners by remember { mutableStateOf(BannerPrefs.isEnabled(context)) }
+    var openFrom by remember { mutableStateOf(com.supershade.overlay.OpenFromPrefs.current(context)) }
 
     Box(
         modifier = Modifier
@@ -421,6 +422,13 @@ fun SimpleMenu(
                 banners = !banners
                 BannerPrefs.setEnabled(context, banners)
                 if (banners) haptics.tileToggleOn() else haptics.tileToggleOff()
+            }
+            Line()
+            MenuRow("Open panel from", openFrom.label) {
+                haptics.lightTap()
+                val all = com.supershade.overlay.OpenFrom.entries
+                openFrom = all[(openFrom.ordinal + 1) % all.size]
+                com.supershade.overlay.OpenFromPrefs.save(context, openFrom)
             }
             Line()
             MenuRow("Bank mode") {
