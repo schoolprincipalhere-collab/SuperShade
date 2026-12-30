@@ -388,7 +388,8 @@ fun SimpleMenu(
     val context = LocalContext.current
     val haptics = LocalSuperHaptics.current ?: remember(context) { SuperHaptics(context) }
     var banners by remember { mutableStateOf(BannerPrefs.isEnabled(context)) }
-    var openFrom by remember { mutableStateOf(com.supershade.overlay.OpenFromPrefs.current(context)) }
+    val openFrom = remember { com.supershade.overlay.OpenFromPrefs.current(context) }
+    var choosingOpenFrom by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -408,49 +409,73 @@ fun SimpleMenu(
                 .clip(RoundedCornerShape(16.dp))
                 .background(PanelStyle.card),
         ) {
-            MenuRow("Edit tiles") {
-                haptics.lightTap()
-                onEditTiles()
-            }
-            Line()
-            MenuRow("Shape and colors") {
-                haptics.lightTap()
-                onOpenColors()
-            }
-            Line()
-            MenuRow("Notification banners", if (banners) "On" else "Off") {
-                banners = !banners
-                BannerPrefs.setEnabled(context, banners)
-                if (banners) haptics.tileToggleOn() else haptics.tileToggleOff()
-            }
-            Line()
-            MenuRow("Open panel from", openFrom.label) {
-                haptics.lightTap()
-                val all = com.supershade.overlay.OpenFrom.entries
-                openFrom = all[(openFrom.ordinal + 1) % all.size]
-                com.supershade.overlay.OpenFromPrefs.save(context, openFrom)
-            }
-            Line()
-            MenuRow("Bank mode") {
-                haptics.lightTap()
-                try {
-                    context.startActivity(
-                        Intent(context, com.supershade.ui.shortcut.BankModeActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                } catch (_: Exception) {}
-                onClose()
-                com.supershade.domain.tile.PanelEvents.closeRequests.tryEmit(Unit)
-            }
-            Line()
-            MenuRow("SuperShade settings") {
-                haptics.lightTap()
-                onOpenAppSettings()
-            }
-            Line()
-            MenuRow("Phone settings") {
-                haptics.lightTap()
-                onOpenPhoneSettings()
+            if (choosingOpenFrom) {
+                com.supershade.overlay.OpenFrom.entries.forEachIndexed { index, choice ->
+                    if (index > 0) Line()
+                    MenuRow(choice.label, if (choice == openFrom) "\u2713" else null) {
+                        haptics.lightTap()
+                        com.supershade.overlay.OpenFromPrefs.save(context, choice)
+                        val hint = when (choice) {
+                            com.supershade.overlay.OpenFrom.OFF ->
+                                "Quick panel is off. To bring it back, open the SuperShade app."
+                            com.supershade.overlay.OpenFrom.APP ->
+                                "Open the panel with the app named Quick panel."
+                            else -> null
+                        }
+                        if (hint != null) {
+                            android.widget.Toast.makeText(
+                                context.applicationContext, hint, android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        onClose()
+                        if (choice == com.supershade.overlay.OpenFrom.OFF) {
+                            com.supershade.domain.tile.PanelEvents.closeRequests.tryEmit(Unit)
+                        }
+                    }
+                }
+            } else {
+                MenuRow("Edit tiles") {
+                    haptics.lightTap()
+                    onEditTiles()
+                }
+                Line()
+                MenuRow("Shape and colors") {
+                    haptics.lightTap()
+                    onOpenColors()
+                }
+                Line()
+                MenuRow("Notification banners", if (banners) "On" else "Off") {
+                    banners = !banners
+                    BannerPrefs.setEnabled(context, banners)
+                    if (banners) haptics.tileToggleOn() else haptics.tileToggleOff()
+                }
+                Line()
+                MenuRow("Open panel from", openFrom.label) {
+                    haptics.lightTap()
+                    choosingOpenFrom = true
+                }
+                Line()
+                MenuRow("Bank mode") {
+                    haptics.lightTap()
+                    try {
+                        context.startActivity(
+                            Intent(context, com.supershade.ui.shortcut.BankModeActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Exception) {}
+                    onClose()
+                    com.supershade.domain.tile.PanelEvents.closeRequests.tryEmit(Unit)
+                }
+                Line()
+                MenuRow("SuperShade settings") {
+                    haptics.lightTap()
+                    onOpenAppSettings()
+                }
+                Line()
+                MenuRow("Phone settings") {
+                    haptics.lightTap()
+                    onOpenPhoneSettings()
+                }
             }
         }
     }

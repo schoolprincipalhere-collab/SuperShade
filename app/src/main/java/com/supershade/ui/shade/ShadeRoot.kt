@@ -222,7 +222,7 @@ fun ShadeRoot(
     }
     closeGesture.enabled = state.isOpen && !isEditingTiles && simpleOverlay == SimpleOverlay.NONE
     closeGesture.onClose = onDismiss
-    closeGesture.direction = if (openFrom == OpenFrom.BOTTOM) 1f else -1f
+    closeGesture.direction = if (openFrom == OpenFrom.BOTTOM || openFrom == OpenFrom.APP) 1f else -1f
     if (isSimple && state.isOpen) CloseOnHomeGesture(onClose = onDismiss)
 
     var openTimeMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -419,16 +419,16 @@ fun ShadeRoot(
                 AnimatedVisibility(
                     visible = state.isOpen,
                     enter = when (openFrom) {
-                        OpenFrom.TOP -> slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { -it }
+                        OpenFrom.TOP, OpenFrom.OFF -> slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { -it }
                         OpenFrom.LEFT -> slideInHorizontally(tween(220)) { -it }
                         OpenFrom.RIGHT -> slideInHorizontally(tween(220)) { it }
-                        OpenFrom.BOTTOM -> slideInVertically(tween(220)) { it }
+                        OpenFrom.BOTTOM, OpenFrom.APP -> slideInVertically(tween(220)) { it }
                     } + fadeIn(tween(180)),
                     exit = when (openFrom) {
-                        OpenFrom.TOP -> slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 460f)) { -it }
+                        OpenFrom.TOP, OpenFrom.OFF -> slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 460f)) { -it }
                         OpenFrom.LEFT -> slideOutHorizontally(tween(200)) { -it }
                         OpenFrom.RIGHT -> slideOutHorizontally(tween(200)) { it }
-                        OpenFrom.BOTTOM -> slideOutVertically(tween(200)) { it }
+                        OpenFrom.BOTTOM, OpenFrom.APP -> slideOutVertically(tween(200)) { it }
                     } + fadeOut(tween(160)),
                 ) {
                     val glassBackdrop = when {
