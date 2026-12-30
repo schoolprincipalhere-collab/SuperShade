@@ -190,6 +190,21 @@
             </intent-filter>
         </activity>
 
+        <!-- Quick panel: own app icon that opens the panel when "Open panel from" is "App icon" -->
+        <activity
+            android:name=".ui.shortcut.QuickPanelActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="Quick panel"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Quick Settings Tile Service -->
         <service
             android:name=".service.SuperShadeTileService"
