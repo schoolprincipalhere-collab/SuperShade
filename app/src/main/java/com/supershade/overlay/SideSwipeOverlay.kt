@@ -16,12 +16,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
 
-/** Where the finger starts to open the panel. */
+/** What opens the panel: a swipe from an edge, only the "Quick panel" app icon, or nothing. */
 enum class OpenFrom(val label: String) {
     TOP("Top"),
     LEFT("Left side"),
     RIGHT("Right side"),
     BOTTOM("Bottom"),
+    APP("App icon"),
+    OFF("Off");
+
+    /** True when a side strip is needed. The top has its own overlay. */
+    val usesStrip: Boolean get() = this == LEFT || this == RIGHT || this == BOTTOM
 }
 
 /** Remembers [OpenFrom] and tells the running services when it changes. */
@@ -66,11 +71,12 @@ class SideSwipeOverlay(
     @SuppressLint("ClickableViewAccessibility")
     fun attach(side: OpenFrom) {
         detach()
-        if (side == OpenFrom.TOP) return
+        if (!side.usesStrip) return
 
         var startX = 0f
         var startY = 0f
         var opened = false
+        val openAfterPx = (if (side == OpenFrom.BOTTOM) 14f else 24f) * density
         val view = View(context).apply {
             setOnTouchListener { v, event ->
                 when (event.actionMasked) {
@@ -88,7 +94,7 @@ class SideSwipeOverlay(
                             else -> -dy
                         }
                         val sideways = if (side == OpenFrom.BOTTOM) abs(dx) else abs(dy)
-                        if (!opened && !isShadeOpen() && inward > 24f * density && inward > sideways) {
+                        if (!opened && !isShadeOpen() && inward > openAfterPx && inward > sideways) {
                             opened = true
                             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             onOpen()
@@ -105,8 +111,8 @@ class SideSwipeOverlay(
             }
         }
         val params = WindowManager.LayoutParams(
-            ((if (side == OpenFrom.BOTTOM) 160 else 24) * density).toInt(),
-            ((if (side == OpenFrom.BOTTOM) 24 else 200) * density).toInt(),
+            ((if (side == OpenFrom.BOTTOM) 280 else 24) * density).toInt(),
+            ((if (side == OpenFrom.BOTTOM) 36 else 200) * density).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or

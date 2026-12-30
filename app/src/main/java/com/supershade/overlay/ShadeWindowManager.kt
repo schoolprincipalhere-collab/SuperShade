@@ -149,6 +149,7 @@ class ShadeWindowManager(
 
     /** Adds the shade overlay to the window stack and notifies the ViewModel. */
     fun show(expandQs: Boolean = false) {
+        if (OpenFromPrefs.current(context) == OpenFrom.OFF) return
         showTimestampMs = System.currentTimeMillis()
         hideJob?.cancel()
         hideJob = null
