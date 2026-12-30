@@ -282,6 +282,8 @@ class ShadeViewModel(
     }
 
     fun open(expandQs: Boolean = false) {
+        // "Open panel from: Off" means nothing may open the panel.
+        if (com.supershade.overlay.OpenFromPrefs.current(context) == com.supershade.overlay.OpenFrom.OFF) return
         _state.update {
             it.copy(
                 isOpen = true,
