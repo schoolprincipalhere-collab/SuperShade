@@ -1138,6 +1138,11 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f))
 
+                // Where the panel opens from, also the way back after choosing Off
+                OpenPanelFromSetting()
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f))
+
                 // Block system shade toggle
                 Row(
                     modifier = Modifier
