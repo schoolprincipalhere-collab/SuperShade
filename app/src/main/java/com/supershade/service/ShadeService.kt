@@ -12,6 +12,8 @@ import com.supershade.overlay.OpenFrom
 import com.supershade.overlay.OpenFromPrefs
 import com.supershade.overlay.ShadeWindowManager
 import com.supershade.overlay.SideSwipeOverlay
+import com.supershade.overlay.StripPrefs
+import com.supershade.overlay.StripSizes
 import com.supershade.settings.ShadeSettings
 import com.supershade.shizuku.ShizukuPlusConnector
 import com.supershade.shizuku.StatusBarGovernor
@@ -101,14 +103,18 @@ class ShadeService : Service() {
             onOpen = { shadeViewModel.open(expandQs = true) },
         )
         sideSwipeOverlay = side
-        OpenFromPrefs.flow(this)
-            .onEach { openFrom ->
+        var lastSizes: StripSizes? = null
+        combine(OpenFromPrefs.flow(this), StripPrefs.flow(this)) { openFrom, sizes -> openFrom to sizes }
+            .onEach { (openFrom, sizes) ->
+                val resized = lastSizes != null && lastSizes != sizes
+                lastSizes = sizes
                 if (openFrom == OpenFrom.TOP) {
                     side.detach()
                     gestureOverlay?.attach()
                 } else {
                     gestureOverlay?.detach()
-                    side.attach(openFrom)
+                    side.attach(openFrom, sizes.of(openFrom))
+                    if (resized) side.flash()
                 }
             }
             .launchIn(scope)
