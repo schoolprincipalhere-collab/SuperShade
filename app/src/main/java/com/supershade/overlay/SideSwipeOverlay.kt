@@ -111,7 +111,7 @@ class SideSwipeOverlay(
             }
         }
         val params = WindowManager.LayoutParams(
-            ((if (side == OpenFrom.BOTTOM) 280 else 24) * density).toInt(),
+            ((if (side == OpenFrom.BOTTOM) 200 else 24) * density).toInt(),
             ((if (side == OpenFrom.BOTTOM) 36 else 200) * density).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
