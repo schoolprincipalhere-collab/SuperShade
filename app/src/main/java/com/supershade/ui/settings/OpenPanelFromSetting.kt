@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.supershade.overlay.OpenFrom
 import com.supershade.overlay.OpenFromPrefs
+import com.supershade.overlay.StripPrefs
+import kotlin.math.roundToInt
 
 /** Same choice as in the panel's gear menu. It is needed here because Off hides the panel itself. */
 @Composable
@@ -57,5 +61,70 @@ fun OpenPanelFromSetting() {
                 )
             }
         }
+        if (selected.usesStrip) StripSizeSetting(selected)
     }
+}
+
+/** Sliders for the invisible strip. It turns green for a moment after each change. */
+@Composable
+private fun StripSizeSetting(openFrom: OpenFrom) {
+    val context = LocalContext.current
+    val sizes by remember { StripPrefs.flow(context) }.collectAsState()
+    val size = sizes.of(openFrom)
+    val isBottom = openFrom == OpenFrom.BOTTOM
+
+    Text(
+        text = "Swipe strip size",
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        modifier = Modifier.padding(top = 12.dp),
+    )
+    Text(
+        text = "The strip turns green while you change it. A bigger strip blocks more taps.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    // Android gives an app at most 200dp of a side edge, the rest stays with the Back gesture.
+    val lengthRange = if (isBottom) 80..400 else 80..200
+    val thicknessRange = if (isBottom) 16..80 else 12..48
+    val lengthSlider = @Composable {
+        SizeSlider(if (isBottom) "Width" else "Height", size.length, lengthRange) {
+            StripPrefs.save(context, openFrom, size.copy(length = it))
+        }
+    }
+    val thicknessSlider = @Composable {
+        SizeSlider(if (isBottom) "Height" else "Width", size.thickness, thicknessRange) {
+            StripPrefs.save(context, openFrom, size.copy(thickness = it))
+        }
+    }
+    if (isBottom) {
+        lengthSlider()
+        thicknessSlider()
+    } else {
+        thicknessSlider()
+        lengthSlider()
+    }
+    SizeSlider("Swipe needed to open", size.swipe, 8..60) {
+        StripPrefs.save(context, openFrom, size.copy(swipe = it))
+    }
+    TextButton(onClick = { StripPrefs.save(context, openFrom, StripPrefs.DEFAULT.of(openFrom)) }) {
+        Text("Reset size")
+    }
+}
+
+@Composable
+private fun SizeSlider(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(text = value.toString(), style = MaterialTheme.typography.bodyMedium)
+    }
+    Slider(
+        value = value.toFloat(),
+        onValueChange = { moved ->
+            // Steps of 2 make a chosen number easy to hit.
+            val next = ((moved / 2f).roundToInt() * 2).coerceIn(range.first, range.last)
+            if (next != value) onChange(next)
+        },
+        valueRange = range.first.toFloat()..range.last.toFloat(),
+    )
 }
