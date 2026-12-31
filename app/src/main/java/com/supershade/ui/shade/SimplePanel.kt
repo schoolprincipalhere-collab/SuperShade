@@ -106,6 +106,7 @@ enum class SimpleShape(val label: String) {
     LEAF("Leaf"),
     CLOVER("Clover"),
     BURST("Burst"),
+    ZERO("Zero"),
     ICON_ONLY("Icon only"),
 }
 
@@ -127,6 +128,11 @@ private fun polygonTileShape(corners: Int, centerY: Float, radius: Float): Shape
     close()
 }
 
+/** A tall oval, like the number 0. */
+private val ZeroTileShape: Shape = GenericShape { s, _ ->
+    addOval(androidx.compose.ui.geometry.Rect(s.width * 0.15f, 0f, s.width * 0.85f, s.height))
+}
+
 fun SimpleShape.toShape(): Shape = when (this) {
     SimpleShape.CIRCLE, SimpleShape.ICON_ONLY -> CircleShape
     SimpleShape.SQUARE -> RoundedCornerShape(10)
@@ -138,6 +144,7 @@ fun SimpleShape.toShape(): Shape = when (this) {
     SimpleShape.LEAF -> RoundedCornerShape(topStartPercent = 41, topEndPercent = 10, bottomEndPercent = 41, bottomStartPercent = 10)
     SimpleShape.CLOVER -> M3ExpressiveShapes.Clover4.toComposeShape()
     SimpleShape.BURST -> M3ExpressiveShapes.SoftBurst8.toComposeShape()
+    SimpleShape.ZERO -> ZeroTileShape
 }
 
 /** The look that belongs to the shape chosen in SuperShade's own settings. */

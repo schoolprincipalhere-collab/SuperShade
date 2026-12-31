@@ -32,7 +32,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOut
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -222,7 +224,7 @@ fun ShadeRoot(
     }
     closeGesture.enabled = state.isOpen && !isEditingTiles && simpleOverlay == SimpleOverlay.NONE
     closeGesture.onClose = onDismiss
-    closeGesture.direction = if (openFrom == OpenFrom.BOTTOM || openFrom == OpenFrom.APP) 1f else -1f
+    closeGesture.direction = if (openFrom.closesDown) 1f else -1f
     if (isSimple && state.isOpen) CloseOnHomeGesture(onClose = onDismiss)
 
     var openTimeMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -423,12 +425,26 @@ fun ShadeRoot(
                         OpenFrom.LEFT -> slideInHorizontally(tween(220)) { -it }
                         OpenFrom.RIGHT -> slideInHorizontally(tween(220)) { it }
                         OpenFrom.BOTTOM, OpenFrom.APP -> slideInVertically(tween(220)) { it }
+                        OpenFrom.TOP_LEFT, OpenFrom.TOP_RIGHT, OpenFrom.BOTTOM_LEFT, OpenFrom.BOTTOM_RIGHT ->
+                            slideIn(tween(220)) {
+                                IntOffset(
+                                    if (openFrom.isLeftCorner) -it.width else it.width,
+                                    if (openFrom.isTopCorner) -it.height else it.height,
+                                )
+                            }
                     } + fadeIn(tween(180)),
                     exit = when (openFrom) {
                         OpenFrom.TOP, OpenFrom.OFF -> slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 460f)) { -it }
                         OpenFrom.LEFT -> slideOutHorizontally(tween(200)) { -it }
                         OpenFrom.RIGHT -> slideOutHorizontally(tween(200)) { it }
                         OpenFrom.BOTTOM, OpenFrom.APP -> slideOutVertically(tween(200)) { it }
+                        OpenFrom.TOP_LEFT, OpenFrom.TOP_RIGHT, OpenFrom.BOTTOM_LEFT, OpenFrom.BOTTOM_RIGHT ->
+                            slideOut(tween(200)) {
+                                IntOffset(
+                                    if (openFrom.isLeftCorner) -it.width else it.width,
+                                    if (openFrom.isTopCorner) -it.height else it.height,
+                                )
+                            }
                     } + fadeOut(tween(160)),
                 ) {
                     val glassBackdrop = when {
