@@ -71,7 +71,7 @@ private fun StripSizeSetting(openFrom: OpenFrom) {
     val context = LocalContext.current
     val sizes by remember { StripPrefs.flow(context) }.collectAsState()
     val size = sizes.of(openFrom)
-    val isBottom = openFrom == OpenFrom.BOTTOM
+    val isWide = openFrom == OpenFrom.BOTTOM || openFrom.isCorner
 
     Text(
         text = "Swipe strip size",
@@ -85,24 +85,37 @@ private fun StripSizeSetting(openFrom: OpenFrom) {
         modifier = Modifier.padding(bottom = 8.dp),
     )
     // Android gives an app at most 200dp of a side edge, the rest stays with the Back gesture.
-    val lengthRange = if (isBottom) 80..400 else 80..200
-    val thicknessRange = if (isBottom) 16..80 else 12..48
+    val lengthRange = when {
+        openFrom == OpenFrom.BOTTOM -> 80..400
+        openFrom.isCorner -> 40..200
+        else -> 80..200
+    }
+    val thicknessRange = when {
+        openFrom == OpenFrom.BOTTOM -> 16..80
+        openFrom.isCorner -> 40..200
+        else -> 12..48
+    }
     val lengthSlider = @Composable {
-        SizeSlider(if (isBottom) "Width" else "Height", size.length, lengthRange) {
+        SizeSlider(if (isWide) "Width" else "Height", size.length, lengthRange) {
             StripPrefs.save(context, openFrom, size.copy(length = it))
         }
     }
     val thicknessSlider = @Composable {
-        SizeSlider(if (isBottom) "Height" else "Width", size.thickness, thicknessRange) {
+        SizeSlider(if (isWide) "Height" else "Width", size.thickness, thicknessRange) {
             StripPrefs.save(context, openFrom, size.copy(thickness = it))
         }
     }
-    if (isBottom) {
+    if (isWide) {
         lengthSlider()
         thicknessSlider()
     } else {
         thicknessSlider()
         lengthSlider()
+    }
+    if (openFrom.isCorner) {
+        SizeSlider("Line thickness", size.line, 10..48) {
+            StripPrefs.save(context, openFrom, size.copy(line = it))
+        }
     }
     SizeSlider("Swipe needed to open", size.swipe, 8..60) {
         StripPrefs.save(context, openFrom, size.copy(swipe = it))
