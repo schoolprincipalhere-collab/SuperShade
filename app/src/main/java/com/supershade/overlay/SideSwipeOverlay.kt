@@ -52,11 +52,57 @@ object OpenFromPrefs {
     }
 }
 
+/** Size of a strip in dp. [length] runs along the screen edge, [swipe] is the movement that opens the panel. */
+data class StripSize(val length: Int, val thickness: Int, val swipe: Int)
+
+data class StripSizes(val bottom: StripSize, val side: StripSize) {
+    fun of(openFrom: OpenFrom): StripSize = if (openFrom == OpenFrom.BOTTOM) bottom else side
+}
+
+/** Remembers the strip sizes, one for the bottom and one shared by left and right. */
+object StripPrefs {
+    val DEFAULT = StripSizes(bottom = StripSize(200, 36, 14), side = StripSize(200, 24, 24))
+    private const val FILE = "simple_panel"
+    private var state: MutableStateFlow<StripSizes>? = null
+
+    @Synchronized
+    private fun mutable(context: Context): MutableStateFlow<StripSizes> =
+        state ?: MutableStateFlow(
+            StripSizes(
+                bottom = load(context, "bottom", DEFAULT.bottom),
+                side = load(context, "side", DEFAULT.side),
+            )
+        ).also { state = it }
+
+    private fun load(context: Context, name: String, default: StripSize): StripSize {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        return StripSize(
+            length = prefs.getInt("strip_${name}_length", default.length),
+            thickness = prefs.getInt("strip_${name}_thickness", default.thickness),
+            swipe = prefs.getInt("strip_${name}_swipe", default.swipe),
+        )
+    }
+
+    fun flow(context: Context): StateFlow<StripSizes> = mutable(context).asStateFlow()
+
+    fun save(context: Context, openFrom: OpenFrom, size: StripSize) {
+        val isBottom = openFrom == OpenFrom.BOTTOM
+        val name = if (isBottom) "bottom" else "side"
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putInt("strip_${name}_length", size.length)
+            .putInt("strip_${name}_thickness", size.thickness)
+            .putInt("strip_${name}_swipe", size.swipe)
+            .apply()
+        val flow = mutable(context)
+        flow.value = if (isBottom) flow.value.copy(bottom = size) else flow.value.copy(side = size)
+    }
+}
+
 /**
  * Invisible strip in the middle of the left, right or bottom screen edge that opens the panel.
  *
- * It only needs "Display over other apps". The strip is 200dp tall because Android lets an app
- * take over the Back gesture on at most that much of an edge; Back still works above and below it.
+ * It only needs "Display over other apps". A side strip is at most 200dp tall because Android lets
+ * an app take over the Back gesture on at most that much of an edge; Back still works above and below it.
  * The phone's Home gesture can never be taken over, so the bottom strip sits just above it.
  */
 class SideSwipeOverlay(
@@ -67,16 +113,28 @@ class SideSwipeOverlay(
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
     private var strip: View? = null
+    private var stripSide: OpenFrom? = null
+    private var openAfterPx = 0f
+    private val hideColor = Runnable { strip?.background = null }
 
     @SuppressLint("ClickableViewAccessibility")
-    fun attach(side: OpenFrom) {
+    fun attach(side: OpenFrom, size: StripSize) {
+        openAfterPx = size.swipe * density
+        val current = strip
+        if (current != null && stripSide == side) {
+            try {
+                windowManager.updateViewLayout(current, paramsFor(side, size))
+            } catch (e: Exception) {
+                android.util.Log.e("SideSwipeOverlay", "Could not resize the side strip", e)
+            }
+            return
+        }
         detach()
         if (!side.usesStrip) return
 
         var startX = 0f
         var startY = 0f
         var opened = false
-        val openAfterPx = (if (side == OpenFrom.BOTTOM) 14f else 24f) * density
         val view = View(context).apply {
             setOnTouchListener { v, event ->
                 when (event.actionMasked) {
@@ -110,9 +168,30 @@ class SideSwipeOverlay(
                 }
             }
         }
-        val params = WindowManager.LayoutParams(
-            ((if (side == OpenFrom.BOTTOM) 200 else 24) * density).toInt(),
-            ((if (side == OpenFrom.BOTTOM) 36 else 200) * density).toInt(),
+        try {
+            windowManager.addView(view, paramsFor(side, size))
+            strip = view
+            stripSide = side
+        } catch (e: Exception) {
+            android.util.Log.e("SideSwipeOverlay", "Could not add the side strip", e)
+        }
+    }
+
+    /** Colors the strip for a moment, so its size can be seen while it is being changed. */
+    fun flash() {
+        val view = strip ?: return
+        view.setBackgroundColor(0x991D9E75.toInt())
+        view.removeCallbacks(hideColor)
+        view.postDelayed(hideColor, 2000L)
+    }
+
+    private fun paramsFor(side: OpenFrom, size: StripSize): WindowManager.LayoutParams {
+        val length = (size.length * density).toInt()
+        val thickness = (size.thickness * density).toInt()
+        val isBottom = side == OpenFrom.BOTTOM
+        return WindowManager.LayoutParams(
+            if (isBottom) length.coerceAtMost(context.resources.displayMetrics.widthPixels) else thickness,
+            if (isBottom) thickness else length,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -126,12 +205,6 @@ class SideSwipeOverlay(
             }
             if (side == OpenFrom.BOTTOM) y = homeGestureExtraPx()
             title = "SuperShadeSideSwipe"
-        }
-        try {
-            windowManager.addView(view, params)
-            strip = view
-        } catch (e: Exception) {
-            android.util.Log.e("SideSwipeOverlay", "Could not add the side strip", e)
         }
     }
 
@@ -154,5 +227,6 @@ class SideSwipeOverlay(
             } catch (_: Exception) {}
         }
         strip = null
+        stripSide = null
     }
 }
