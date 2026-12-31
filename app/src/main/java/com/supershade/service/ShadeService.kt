@@ -100,12 +100,21 @@ class ShadeService : Service() {
         val side = SideSwipeOverlay(
             context = this,
             isShadeOpen = { shadeViewModel.state.value.isOpen },
+            accessibilityContext = { SuperShadeAccessibilityService.instance },
             onOpen = { shadeViewModel.open(expandQs = true) },
         )
         sideSwipeOverlay = side
         var lastSizes: StripSizes? = null
-        combine(OpenFromPrefs.flow(this), StripPrefs.flow(this)) { openFrom, sizes -> openFrom to sizes }
-            .onEach { (openFrom, sizes) ->
+        var lastConnected: Boolean? = null
+        combine(
+            OpenFromPrefs.flow(this),
+            StripPrefs.flow(this),
+            SuperShadeAccessibilityService.connected,
+        ) { openFrom, sizes, connected -> Triple(openFrom, sizes, connected) }
+            .onEach { (openFrom, sizes, connected) ->
+                // A corner strip belongs to the accessibility service, so it is made again when that changes.
+                if (openFrom.isCorner && connected != lastConnected) side.detach()
+                lastConnected = connected
                 val resized = lastSizes != null && lastSizes != sizes
                 lastSizes = sizes
                 if (openFrom == OpenFrom.TOP) {

@@ -47,6 +47,9 @@ class SuperShadeAccessibilityService : AccessibilityService() {
             private set
 
         fun isRunning(): Boolean = instance != null
+
+        /** True while the service is connected, so its kind of window can be used. */
+        val connected = kotlinx.coroutines.flow.MutableStateFlow(false)
     }
 
     private val governor: StatusBarGovernor by inject()
@@ -69,6 +72,7 @@ class SuperShadeAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        connected.value = true
         android.util.Log.i("SuperShadeA11y", "onServiceConnected: initializing settings observer")
 
         // Observe isOpen state from ViewModel so opening shade from gesture or system intercept
@@ -493,6 +497,7 @@ class SuperShadeAccessibilityService : AccessibilityService() {
         }
         scope.cancel()
         instance = null
+        connected.value = false
     }
 }
 
